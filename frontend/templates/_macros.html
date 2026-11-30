@@ -1,0 +1,21 @@
+{% macro status_badge(status) -%}
+<span class="badge status status-{{ status|lower }}">{{ status|status_label }}</span>
+{%- endmacro %}
+
+{% macro judge_progress(submission) -%}
+<span class="muted">{{ submission.passed_cases }}/{{ submission.total_cases }}</span>
+{%- endmacro %}
+
+{% macro tag_badges(tags, link=true) -%}
+  {% if tags %}
+    <div class="tag-list">
+      {% for tag in tags %}
+        {% if link %}
+          <a class="tag-badge" href="{{ url_for('public.index', tag=tag) }}">#{{ tag }}</a>
+        {% else %}
+          <span class="tag-badge">#{{ tag }}</span>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+{%- endmacro %}

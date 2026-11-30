@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge with context %}
+{% block title %}提交记录 · Local OJ{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">SUBMISSIONS</p>
+    <h1>{% if admin_view %}全部提交（管理员）{% else %}提交记录{% endif %}</h1>
+    <p class="subtitle">展示最近 {% if admin_view %}200{% else %}100{% endif %} 条记录。</p>
+  </div>
+  {% if admin_view %}
+    <a class="button button-ghost" href="{{ url_for('admin.dashboard') }}">返回管理后台</a>
+  {% endif %}
+</section>
+
+<form class="filter-bar" method="get"
+      action="{% if admin_view %}{{ url_for('admin.submission_list') }}{% else %}{{ url_for('public.submission_list') }}{% endif %}">
+  <label>
+    <span>题目</span>
+    <select name="problem_id">
+      <option value="">全部题目</option>
+      {% for p in problems %}
+        <option value="{{ p.id }}" {% if filters.problem_id == p.id %}selected{% endif %}>
+          #{{ p.id }} {{ p.title }}{% if not p.is_visible %}（隐藏）{% endif %}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    <span>状态</span>
+    <select name="status">
+      <option value="">全部状态</option>
+      {% for status in status_order %}
+        <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>
+          {{ status_labels[status] }}（{{ status }}）
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    <span>昵称</span>
+    <input type="text" name="username" value="{{ filters.username }}" maxlength="64" placeholder="包含关键字">
+  </label>
+  <div class="filter-actions">
+    <button type="submit" class="button button-small">筛选</button>
+    <a class="button button-small button-ghost"
+       href="{% if admin_view %}{{ url_for('admin.submission_list') }}{% else %}{{ url_for('public.submission_list') }}{% endif %}">重置</a>
+  </div>
+</form>
+
+{% if submissions %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>题目</th>
+          <th>昵称</th>
+          <th>状态</th>
+          <th>通过</th>
+          <th>用时</th>
+          <th>提交时间</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in submissions %}
+          <tr>
+            <td><a href="{{ url_for('public.submission_detail', submission_id=item.id) }}">#{{ item.id }}</a></td>
+            <td>
+              <a class="problem-link" href="{{ url_for('public.problem_detail', problem_id=item.problem_id) }}">
+                {{ item.problem_title }}
+              </a>
+            </td>
+            <td>{{ item.username }}</td>
+            <td>{{ status_badge(item.status) }}</td>
+            <td>{{ item.passed_cases }}/{{ item.total_cases }}</td>
+            <td>{% if item.time_ms is not none %}{{ item.time_ms }} ms{% else %}—{% endif %}</td>
+            <td class="muted small">{{ item.created_at|dt }}</td>
+            <td class="col-action">
+              <a class="button button-small button-ghost"
+                 href="{{ url_for('public.submission_detail', submission_id=item.id) }}">详情</a>
+              {% if admin_view and item.status not in running_statuses %}
+                <form method="post" class="inline-form"
+                      action="{{ url_for('admin.rejudge', submission_id=item.id) }}"
+                      data-confirm="确定重新判题提交 #{{ item.id }}？">
+                  <button type="submit" class="button button-small button-ghost">重判</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <div class="empty-state">
+    <h2>没有匹配的提交</h2>
+    <p>调整筛选条件，或者先去 <a href="{{ url_for('public.index') }}">做一道题</a>。</p>
+  </div>
+{% endif %}
+{% endblock %}

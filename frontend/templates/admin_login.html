@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}管理员登录 · Local OJ{% endblock %}
+
+{% block content %}
+<div class="login-wrap">
+  <section class="panel login-card">
+    <p class="eyebrow">ADMIN</p>
+    <h1>管理员登录</h1>
+    <p class="muted">登录后可以录入题目、配置测试点和管理提交。</p>
+
+    <form method="post" action="{{ url_for('admin.login') }}" class="stack-form">
+      <label for="admin-username">用户名</label>
+      <input id="admin-username" name="username" type="text" autocomplete="username"
+             required autofocus value="{{ request.form.get('username', '') }}">
+
+      <label for="admin-password">密码</label>
+      <input id="admin-password" name="password" type="password"
+             autocomplete="current-password" required>
+
+      <button type="submit" class="button button-block">登录</button>
+    </form>
+
+    <p class="muted small login-hint">
+      默认账号为 <code>admin</code>，默认密码为 <code>admin123</code>。
+      请通过环境变量 <code>OJ_ADMIN_PASSWORD</code> 修改。
+    </p>
+  </section>
+</div>
+{% endblock %}

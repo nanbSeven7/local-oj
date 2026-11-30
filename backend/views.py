@@ -1,0 +1,352 @@
+"""普通用户页面路由：题目列表、题目详情、提交记录、提交详情。"""
+
+from __future__ import annotations
+
+from flask import Blueprint, abort, current_app, jsonify, render_template, request
+
+from . import constants as C
+from .auth import is_admin
+from .db import get_db
+
+public_bp = Blueprint("public", __name__)
+
+# 题目列表每页数量；超过 20 道时自动分页，保留标签/搜索条件。
+# 当前 21 道题按 12 道一页分为 12 + 9，避免最后一页只剩一两道。
+PAGE_SIZE = 12
+
+
+@public_bp.get("/")
+def index():
+    """首页：题目列表，支持标签分类、关键字搜索和分页。"""
+    db = get_db()
+    query = (request.args.get("q") or "").strip()[:100]
+    tag = (request.args.get("tag") or "").strip()[:30]
+    page = max(1, request.args.get("page", type=int) or 1)
+
+    where = ["p.is_visible = 1"]
+    params: list[object] = []
+    if tag:
+        where.append(
+            """
+            EXISTS (
+                SELECT 1
+                  FROM problem_tags pt
+                  JOIN tags t ON t.id = pt.tag_id
+                 WHERE pt.problem_id = p.id
+                   AND t.name = ? COLLATE NOCASE
+            )
+            """
+        )
+        params.append(tag)
+    if query:
+        like = f"%{query}%"
+        where.append(
+            """
+            (
+                p.title LIKE ?
+                OR p.description LIKE ?
+                OR p.input_format LIKE ?
+                OR p.output_format LIKE ?
+                OR p.hint LIKE ?
+                OR EXISTS (
+                    SELECT 1
+                      FROM problem_tags pt
+                      JOIN tags t ON t.id = pt.tag_id
+                     WHERE pt.problem_id = p.id
+                       AND t.name LIKE ?
+                )
+            )
+            """
+        )
+        params.extend([like] * 6)
+
+    where_sql = " AND ".join(where)
+    total_problems = db.execute(
+        f"SELECT COUNT(*) AS n FROM problems p WHERE {where_sql}", params
+    ).fetchone()["n"]
+    total_pages = max(1, (total_problems + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(page, total_pages)
+    offset = (page - 1) * PAGE_SIZE
+
+    problems = db.execute(
+        f"""
+        SELECT p.*,
+               (SELECT COUNT(*) FROM test_cases t WHERE t.problem_id = p.id) AS test_count,
+               (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submission_count,
+               (SELECT COUNT(*) FROM submissions s
+                 WHERE s.problem_id = p.id AND s.status = 'AC') AS ac_count,
+               (SELECT GROUP_CONCAT(t.name, ',')
+                  FROM problem_tags pt
+                  JOIN tags t ON t.id = pt.tag_id
+                 WHERE pt.problem_id = p.id) AS tag_names
+          FROM problems p
+         WHERE {where_sql}
+         ORDER BY p.id
+         LIMIT ? OFFSET ?
+        """,
+        params + [PAGE_SIZE, offset],
+    ).fetchall()
+
+    all_tags = db.execute(
+        """
+        SELECT t.name, COUNT(DISTINCT pt.problem_id) AS problem_count
+          FROM tags t
+          JOIN problem_tags pt ON pt.tag_id = t.id
+          JOIN problems p ON p.id = pt.problem_id AND p.is_visible = 1
+         GROUP BY t.id
+         ORDER BY problem_count DESC, t.name COLLATE NOCASE
+        """
+    ).fetchall()
+
+    collections = db.execute(
+        """
+        SELECT c.id, c.name,
+               (SELECT COUNT(*)
+                  FROM collection_problems cp
+                  JOIN problems p ON p.id = cp.problem_id AND p.is_visible = 1
+                 WHERE cp.collection_id = c.id) AS problem_count
+          FROM collections c
+         WHERE c.is_visible = 1
+         ORDER BY c.id
+        """
+    ).fetchall()
+
+    stats = db.execute(
+        """
+        SELECT
+          (SELECT COUNT(*) FROM problems WHERE is_visible = 1) AS problem_count,
+          (SELECT COUNT(*) FROM submissions) AS submission_count,
+          (SELECT COUNT(*) FROM submissions WHERE status = 'AC') AS ac_count,
+          (SELECT COUNT(*) FROM problems p
+            WHERE p.is_visible = 1
+              AND EXISTS (
+                  SELECT 1 FROM submissions s
+                   WHERE s.problem_id = p.id AND s.status = 'AC'
+              )) AS passed_problem_count
+        """
+    ).fetchone()
+    return render_template(
+        "index.html",
+        problems=problems,
+        stats=stats,
+        all_tags=all_tags,
+        collections=collections,
+        filters={"q": query, "tag": tag},
+        pagination={
+            "page": page,
+            "page_size": PAGE_SIZE,
+            "total": total_problems,
+            "total_pages": total_pages,
+        },
+    )
+
+
+@public_bp.get("/collections")
+def collection_list():
+    """公开合集列表。合集只是题目分组，不影响首页题目列表。"""
+    db = get_db()
+    collections = db.execute(
+        """
+        SELECT c.*,
+               (SELECT COUNT(*)
+                  FROM collection_problems cp
+                  JOIN problems p ON p.id = cp.problem_id AND p.is_visible = 1
+                 WHERE cp.collection_id = c.id) AS problem_count
+          FROM collections c
+         WHERE c.is_visible = 1
+         ORDER BY c.id
+        """
+    ).fetchall()
+    return render_template("collections.html", collections=collections)
+
+
+@public_bp.get("/collections/<int:collection_id>")
+def collection_detail(collection_id: int):
+    """合集详情：展示合集内的可见题目。"""
+    db = get_db()
+    collection = db.execute(
+        "SELECT * FROM collections WHERE id = ?",
+        (collection_id,),
+    ).fetchone()
+    if collection is None:
+        abort(404)
+    if not collection["is_visible"] and not is_admin():
+        abort(404)
+    problems = db.execute(
+        """
+        SELECT p.*,
+               cp.position,
+               (SELECT COUNT(*) FROM test_cases t WHERE t.problem_id = p.id) AS test_count,
+               (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submission_count,
+               (SELECT COUNT(*) FROM submissions s
+                 WHERE s.problem_id = p.id AND s.status = 'AC') AS ac_count,
+               (SELECT GROUP_CONCAT(t.name, ',')
+                  FROM problem_tags pt
+                  JOIN tags t ON t.id = pt.tag_id
+                 WHERE pt.problem_id = p.id) AS tag_names
+          FROM collection_problems cp
+          JOIN problems p ON p.id = cp.problem_id AND p.is_visible = 1
+         WHERE cp.collection_id = ?
+         ORDER BY cp.position, p.id
+        """,
+        (collection_id,),
+    ).fetchall()
+    return render_template(
+        "collection_detail.html",
+        collection=collection,
+        problems=problems,
+    )
+
+
+@public_bp.get("/problem/<int:problem_id>")
+def problem_detail(problem_id: int):
+    """题目详情 + 提交表单。"""
+    db = get_db()
+    problem = db.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone()
+    if problem is None:
+        abort(404)
+    if not problem["is_visible"] and not is_admin():
+        abort(404)
+
+    test_count = db.execute(
+        "SELECT COUNT(*) AS n FROM test_cases WHERE problem_id = ?", (problem_id,)
+    ).fetchone()["n"]
+    recent_submissions = db.execute(
+        """
+        SELECT id, username, status, passed_cases, total_cases, time_ms, created_at
+          FROM submissions
+         WHERE problem_id = ?
+         ORDER BY id DESC
+         LIMIT 10
+        """,
+        (problem_id,),
+    ).fetchall()
+    problem_tags = [
+        row["name"]
+        for row in db.execute(
+            """
+            SELECT t.name
+              FROM problem_tags pt
+              JOIN tags t ON t.id = pt.tag_id
+             WHERE pt.problem_id = ?
+             ORDER BY t.name COLLATE NOCASE
+            """,
+            (problem_id,),
+        ).fetchall()
+    ]
+
+    return render_template(
+        "problem.html",
+        problem=problem,
+        test_count=test_count,
+        recent_submissions=recent_submissions,
+        problem_tags=problem_tags,
+    )
+
+
+@public_bp.get("/submissions")
+def submission_list():
+    """公开提交记录列表，支持按题目、用户名、状态筛选。"""
+    db = get_db()
+    problem_id = request.args.get("problem_id", type=int)
+    status = (request.args.get("status") or "").strip().upper()
+    username = (request.args.get("username") or "").strip()[:64]
+
+    # 普通用户列表只展示可见题目的提交，避免泄露隐藏题目的标题。
+    where = ["p.is_visible = 1"]
+    params: list[object] = []
+    if problem_id:
+        where.append("s.problem_id = ?")
+        params.append(problem_id)
+    if status in C.STATUS_LABELS:
+        where.append("s.status = ?")
+        params.append(status)
+    if username:
+        where.append("s.username LIKE ?")
+        params.append(f"%{username}%")
+
+    submissions = db.execute(
+        f"""
+        SELECT s.id, s.problem_id, s.username, s.status, s.passed_cases,
+               s.total_cases, s.time_ms, s.created_at, s.judged_at,
+               p.title AS problem_title
+          FROM submissions s
+          JOIN problems p ON p.id = s.problem_id
+         WHERE {' AND '.join(where)}
+         ORDER BY s.id DESC
+         LIMIT 100
+        """,
+        params,
+    ).fetchall()
+
+    problems = db.execute(
+        """
+        SELECT id, title, is_visible
+          FROM problems
+         WHERE is_visible = 1
+         ORDER BY id
+        """
+    ).fetchall()
+
+    return render_template(
+        "submissions.html",
+        submissions=submissions,
+        problems=problems,
+        filters={
+            "problem_id": problem_id,
+            "status": status,
+            "username": username,
+        },
+        admin_view=False,
+    )
+
+
+@public_bp.get("/submission/<int:submission_id>")
+def submission_detail(submission_id: int):
+    """单次提交详情：总体结果、每个测试点状态、代码与编译输出。"""
+    db = get_db()
+    submission = db.execute(
+        """
+        SELECT s.*, p.title AS problem_title, p.is_visible AS problem_visible,
+               p.time_limit_ms AS problem_time_limit_ms
+          FROM submissions s
+          JOIN problems p ON p.id = s.problem_id
+         WHERE s.id = ?
+        """,
+        (submission_id,),
+    ).fetchone()
+    if submission is None:
+        abort(404)
+    if not submission["problem_visible"] and not is_admin():
+        abort(404)
+
+    cases = db.execute(
+        """
+        SELECT case_no, status, time_ms, message, actual_output
+          FROM submission_cases
+         WHERE submission_id = ?
+         ORDER BY case_no
+        """,
+        (submission_id,),
+    ).fetchall()
+
+    return render_template(
+        "submission.html",
+        submission=submission,
+        cases=cases,
+        is_running=submission["status"] in C.RUNNING_STATUSES,
+    )
+
+
+@public_bp.get("/healthz")
+def healthz():
+    """轻量健康检查；也方便确认 g++ 是否被识别。"""
+    response = jsonify(
+        {
+            "ok": True,
+            "gxx_ready": bool(current_app.config.get("GXX")),
+            "database": current_app.config.get("DATABASE"),
+        }
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response

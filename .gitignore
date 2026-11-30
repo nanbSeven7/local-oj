@@ -1,0 +1,49 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ===== 运行期数据（不入库，每个人本地自己生成）=====
+data/*.sqlite3
+data/*.sqlite3-*
+data/work/
+data/logs/
+data/backups/
+data/oj.pid
+data/.secret_key
+
+# ===== 日志 =====
+*.log
+
+# ===== 编辑器 / 系统 =====
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 环境变量与密钥 =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ===== 题目内容（本人题库，不公开）=====
+# 导入脚本里硬编码了题目原文与测试数据
+tools/import_*.py
+tools/inspect_2024_docx.py
+# 标准答案，连题一起公开等于泄题
+tools/reference_solutions/
+
+# ===== 临时文件 =====
+*.tmp
+*.bak

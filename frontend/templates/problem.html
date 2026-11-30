@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, tag_badges with context %}
+{% block title %}{{ problem.title }} · Local OJ{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/codemirror/lib/codemirror.min.css') }}">
+{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('public.index') }}">题目列表</a>
+  <span>/</span>
+  <span>#{{ problem.id }}</span>
+</nav>
+
+<section class="page-heading problem-heading">
+  <div>
+    <h1>{{ problem.title }}</h1>
+    <div class="meta-row">
+      <span>时间限制：<strong>{{ problem.time_limit_ms }} ms</strong> / 测试点</span>
+      <span>测试点：<strong>{{ test_count }}</strong> 组</span>
+      {% if not problem.is_visible %}
+        <span class="badge badge-hidden">已隐藏（仅管理员可见）</span>
+      {% endif %}
+    </div>
+    {% if problem_tags %}
+      <div class="problem-tags">{{ tag_badges(problem_tags) }}</div>
+    {% endif %}
+  </div>
+</section>
+
+{% if not gxx_ready %}
+  <div class="notice notice-warning">
+    <strong>判题环境未就绪：</strong>没有找到 g++，提交会返回 SE。请先安装编译器并重启服务。
+  </div>
+{% endif %}
+{% if test_count == 0 %}
+  <div class="notice notice-warning">
+    这道题还没有测试点，暂时不能提交。请让管理员在后台补充测试数据。
+  </div>
+{% endif %}
+
+<div class="problem-layout">
+  <div class="problem-main">
+    <section class="panel prose">
+      <h2>题目描述</h2>
+      <div class="prewrap">{{ problem.description or "暂无描述。" }}</div>
+    </section>
+
+    <section class="panel prose">
+      <h2>输入格式</h2>
+      <div class="prewrap">{{ problem.input_format or "暂无说明。" }}</div>
+      <h2>输出格式</h2>
+      <div class="prewrap">{{ problem.output_format or "暂无说明。" }}</div>
+    </section>
+
+    <section class="panel">
+      <h2>输入输出样例</h2>
+      <div class="sample-grid">
+        <div>
+          <div class="sample-head">样例输入</div>
+          <pre class="sample-box">{{ problem.sample_input or "（空）" }}</pre>
+        </div>
+        <div>
+          <div class="sample-head">样例输出</div>
+          <pre class="sample-box">{{ problem.sample_output or "（空）" }}</pre>
+        </div>
+      </div>
+      <p class="muted small">样例仅用于理解题意，最终以隐藏测试点为准。</p>
+    </section>
+
+    {% if problem.hint %}
+      <section class="panel prose">
+        <h2>提示</h2>
+        <div class="prewrap">{{ problem.hint }}</div>
+      </section>
+    {% endif %}
+
+    <section class="panel" id="submit-section">
+      <div class="panel-heading">
+        <h2>提交代码</h2>
+        <span class="muted">C++17 · 每个测试点限时 {{ problem.time_limit_ms }} ms</span>
+      </div>
+
+      <form id="submission-form" data-problem-id="{{ problem.id }}" novalidate>
+        <div class="form-row">
+          <label for="username">昵称</label>
+          <input id="username" name="username" type="text" maxlength="32"
+                 placeholder="匿名" autocomplete="nickname">
+        </div>
+        <div class="form-row">
+          <label for="source-code">源代码</label>
+          <div class="editor-backdrop" id="editor-backdrop" hidden></div>
+          <div class="editor-shell" id="editor-shell">
+            <div class="editor-toolbar">
+              <span class="editor-language">C++17</span>
+              <span>Tab = 4 空格</span>
+              <span>Ctrl+Enter 提交</span>
+              <span class="editor-toolbar-note">支持行号 / 语法高亮 / 括号匹配</span>
+              <button type="button" class="editor-expand" id="editor-expand"
+                      aria-controls="editor-shell" aria-pressed="false"
+                      title="放大编辑区（Esc 退出）">
+                <span class="editor-expand-icon" aria-hidden="true">⤢</span>
+                <span data-editor-expand-label>放大编辑</span>
+              </button>
+            </div>
+            <textarea id="source-code" name="source_code" class="code-editor" spellcheck="false"
+                      rows="22" placeholder="在这里粘贴 C++ 代码">#include &lt;bits/stdc++.h&gt;
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    // 在这里编写你的代码
+
+    return 0;
+}</textarea>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button id="submit-button" type="submit" class="button">提交判题</button>
+          <span class="muted small">提交后会自动轮询结果，无需刷新页面。</span>
+        </div>
+      </form>
+
+      <div class="debug-panel" id="debug-panel" data-time-limit="{{ problem.time_limit_ms }}">
+        <div class="debug-heading">
+          <div>
+            <h3>调试运行</h3>
+            <p class="muted small">用自定义输入运行代码，不会写入提交记录。</p>
+          </div>
+          <span class="debug-limit">限时 {{ problem.time_limit_ms }} ms</span>
+        </div>
+        <label for="debug-input">调试输入（stdin）</label>
+        <textarea id="debug-input" class="debug-input" rows="5" spellcheck="false"
+                  placeholder="输入自定义测试数据，例如：1 2">{{ problem.sample_input }}</textarea>
+        <div class="debug-actions">
+          <button id="debug-button" type="button" class="button button-ghost">运行调试</button>
+          <button id="restore-debug-sample" type="button" class="button button-small button-ghost">恢复样例</button>
+          <span id="debug-status" class="muted small" aria-live="polite">尚未运行</span>
+        </div>
+        <div id="debug-result" class="debug-result" hidden></div>
+      </div>
+
+      <div id="judge-result" class="judge-result" hidden></div>
+      <noscript>
+        <div class="notice">当前浏览器禁用了 JavaScript，提交功能不可用。</div>
+      </noscript>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>最近提交</h2>
+        <a class="text-link" href="{{ url_for('public.submission_list', problem_id=problem.id) }}">查看全部</a>
+      </div>
+      {% if recent_submissions %}
+        <div class="table-wrap">
+          <table class="data-table compact">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>昵称</th>
+                <th>状态</th>
+                <th>通过</th>
+                <th>用时</th>
+                <th>时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in recent_submissions %}
+                <tr>
+                  <td><a href="{{ url_for('public.submission_detail', submission_id=item.id) }}">#{{ item.id }}</a></td>
+                  <td>{{ item.username }}</td>
+                  <td>{{ status_badge(item.status) }}</td>
+                  <td>{{ item.passed_cases }}/{{ item.total_cases }}</td>
+                  <td>{% if item.time_ms is not none %}{{ item.time_ms }} ms{% else %}—{% endif %}</td>
+                  <td class="muted small">{{ item.created_at|dt }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">还没有提交，来写第一份代码吧。</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="problem-side">
+    <div class="panel side-panel">
+      <h3>判题说明</h3>
+      <ul class="plain-list">
+        <li>使用 <code>g++ -std=c++17 -O2</code> 编译。</li>
+        <li>每个测试点单独计时，超过限制记 TLE。</li>
+        <li>非零退出码记为 RE。</li>
+        <li>输出逐行比较，忽略行末空格和末尾空行。</li>
+        <li>遇到第一个未通过测试点即停止。</li>
+      </ul>
+    </div>
+    <div class="panel side-panel">
+      <h3>状态含义</h3>
+      <dl class="status-legend">
+        <dt>{{ status_badge("AC") }}</dt><dd>全部测试点通过</dd>
+        <dt>{{ status_badge("WA") }}</dt><dd>输出与标准答案不一致</dd>
+        <dt>{{ status_badge("CE") }}</dt><dd>g++ 编译失败</dd>
+        <dt>{{ status_badge("TLE") }}</dt><dd>单点运行超时</dd>
+        <dt>{{ status_badge("RE") }}</dt><dd>程序异常退出</dd>
+        <dt>{{ status_badge("SE") }}</dt><dd>判题环境/内部错误</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/codemirror/lib/codemirror.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/codemirror/mode/clike/clike.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/codemirror/addon/edit/closebrackets.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/codemirror/addon/edit/matchbrackets.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/codemirror/addon/selection/active-line.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/codemirror/addon/display/placeholder.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/codemirror/addon/comment/comment.min.js') }}"></script>
+<script src="{{ url_for('static', filename='editor.js') }}"></script>
+{% endblock %}

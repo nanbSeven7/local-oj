@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tag_badges with context %}
+{% block title %}{{ collection.name }} · 合集 · Local OJ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('public.index') }}">题目列表</a>
+  <span>/</span>
+  <a href="{{ url_for('public.collection_list') }}">合集</a>
+  <span>/</span>
+  <span>{{ collection.name }}</span>
+</nav>
+
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">COLLECTION</p>
+    <h1>{{ collection.name }}</h1>
+    <p class="subtitle">{{ collection.description or "按专题整理的题目合集。" }}</p>
+    <div class="meta-row">
+      <span>共 <strong>{{ problems|length }}</strong> 道可见题目</span>
+    </div>
+  </div>
+  <div class="heading-actions">
+    <a class="button button-ghost" href="{{ url_for('public.index') }}">返回全部题目</a>
+  </div>
+</section>
+
+{% if problems %}
+  <div class="progress-legend" id="progress-legend">
+    <span class="progress-legend-title">我的进度</span>
+    <span class="progress-state state-ac"><span class="progress-dot"></span>已 AC</span>
+    <span class="progress-state state-attempted"><span class="progress-dot"></span>尝试过</span>
+    <span class="progress-state state-unstarted"><span class="progress-dot"></span>未开始</span>
+    <span class="progress-note" id="progress-note">按当前昵称统计</span>
+  </div>
+
+  <div class="table-wrap">
+    <table class="data-table problem-table" id="problem-table">
+      <thead>
+        <tr>
+          <th class="col-id">#</th>
+          <th class="col-state">状态</th>
+          <th>题目</th>
+          <th>标签</th>
+          <th>时间限制</th>
+          <th>测试点</th>
+          <th>AC次数</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for problem in problems %}
+          <tr class="problem-row" data-problem-id="{{ problem.id }}">
+            <td class="muted">{{ problem.id }}</td>
+            <td class="col-state">
+              <span class="progress-state state-unstarted" data-progress-state>
+                <span class="progress-dot"></span><span data-progress-label>未开始</span>
+              </span>
+            </td>
+            <td>
+              <a class="problem-link" href="{{ url_for('public.problem_detail', problem_id=problem.id) }}">
+                {{ problem.title }}
+              </a>
+            </td>
+            <td>{{ tag_badges(problem.tag_names|tag_list) }}</td>
+            <td>{{ problem.time_limit_ms }} ms</td>
+            <td>{{ problem.test_count }}</td>
+            <td><span class="ac-count">{{ problem.ac_count }}</span></td>
+            <td class="col-action">
+              <a class="button button-small button-ghost"
+                 href="{{ url_for('public.problem_detail', problem_id=problem.id) }}">去作答</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <div class="empty-state">
+    <h2>这个合集暂时没有可见题目</h2>
+    <p>题目被隐藏或合集还没有加入题目。</p>
+    <a class="button" href="{{ url_for('public.collection_list') }}">返回合集列表</a>
+  </div>
+{% endif %}
+{% endblock %}

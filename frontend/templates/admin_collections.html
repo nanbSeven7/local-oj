@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}合集管理 · Local OJ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('admin.dashboard') }}">管理后台</a>
+  <span>/</span>
+  <span>合集管理</span>
+</nav>
+
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">COLLECTIONS</p>
+    <h1>合集管理</h1>
+    <p class="subtitle">把同类型题目组织成合集。合集只是分类入口，题目仍会出现在首页题目列表中。</p>
+  </div>
+  <div class="heading-actions">
+    <a class="button" href="{{ url_for('admin.create_collection') }}">＋ 新建合集</a>
+  </div>
+</section>
+
+<section class="panel">
+  {% if collections %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>合集名称</th>
+            <th>题目数</th>
+            <th>可见</th>
+            <th>更新时间</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for collection in collections %}
+            <tr>
+              <td class="muted">{{ collection.id }}</td>
+              <td>
+                <a class="problem-link" href="{{ url_for('public.collection_detail', collection_id=collection.id) }}">
+                  {{ collection.name }}
+                </a>
+              </td>
+              <td>{{ collection.problem_count }}</td>
+              <td>
+                {% if collection.is_visible %}
+                  <span class="badge badge-visible">显示</span>
+                {% else %}
+                  <span class="badge badge-hidden">隐藏</span>
+                {% endif %}
+              </td>
+              <td class="muted small">{{ collection.updated_at|dt }}</td>
+              <td class="col-action action-group">
+                <a class="button button-small button-ghost"
+                   href="{{ url_for('admin.edit_collection', collection_id=collection.id) }}">编辑</a>
+                <form method="post" class="inline-form"
+                      action="{{ url_for('admin.delete_collection', collection_id=collection.id) }}"
+                      data-confirm="确定删除合集「{{ collection.name }}」？题目本身不会被删除。">
+                  <button type="submit" class="button button-small button-danger">删除</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h2>还没有合集</h2>
+      <p>创建一个合集，例如“动态规划”，再把相关题目勾选进去。</p>
+      <a class="button" href="{{ url_for('admin.create_collection') }}">新建第一个合集</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

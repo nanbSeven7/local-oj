@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{% if mode == "new" %}新建合集{% else %}编辑合集 #{{ collection.id }}{% endif %} · Local OJ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('admin.dashboard') }}">管理后台</a>
+  <span>/</span>
+  <a href="{{ url_for('admin.collections_dashboard') }}">合集管理</a>
+  <span>/</span>
+  <span>{% if mode == "new" %}新建{% else %}编辑{% endif %}</span>
+</nav>
+
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">COLLECTION EDITOR</p>
+    <h1>{% if mode == "new" %}新建合集{% else %}编辑合集 #{{ collection.id }}{% endif %}</h1>
+    <p class="subtitle">合集只是一组题目的入口，不会从首页题目列表中移除任何题目。</p>
+  </div>
+</section>
+
+<form method="post" class="admin-form">
+  <section class="panel">
+    <h2>基本信息</h2>
+    <div class="form-grid">
+      <div class="form-row span-2">
+        <label for="name">合集名称 <span class="required">*</span></label>
+        <input id="name" name="name" type="text" maxlength="80" required
+               value="{{ collection.name }}" placeholder="例如：动态规划">
+      </div>
+      <div class="form-row span-2">
+        <label for="description">合集说明</label>
+        <textarea id="description" name="description" rows="4"
+                  placeholder="说明这个合集包含哪些题型、适合什么阶段……">{{ collection.description }}</textarea>
+      </div>
+      <div class="form-row checkbox-row">
+        <label class="checkbox-label">
+          <input type="checkbox" name="is_visible" value="1"
+                 {% if collection.is_visible %}checked{% endif %}>
+          在用户端显示这个合集
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>选择题目</h2>
+        <p class="muted small">题目可以同时属于多个合集；不选择题目也可以先创建空合集。</p>
+      </div>
+      <span class="muted small">已选 <strong id="selected-count">{{ selected_ids|length }}</strong> 道</span>
+    </div>
+
+    {% if problems %}
+      <div class="collection-problem-picker">
+        {% for problem in problems %}
+          <label class="collection-problem-option">
+            <input type="checkbox" name="problem_ids" value="{{ problem.id }}"
+                   {% if problem.id in selected_ids %}checked{% endif %}>
+            <span class="collection-problem-id">#{{ problem.id }}</span>
+            <span class="collection-problem-title">{{ problem.title }}</span>
+            {% if not problem.is_visible %}
+              <span class="badge badge-hidden">隐藏</span>
+            {% endif %}
+          </label>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">还没有题目，请先到题目管理创建题目。</p>
+    {% endif %}
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="button">{% if mode == "new" %}创建合集{% else %}保存修改{% endif %}</button>
+    <a class="button button-ghost" href="{{ url_for('admin.collections_dashboard') }}">取消</a>
+    {% if mode == "edit" %}
+      <a class="button button-ghost" href="{{ url_for('public.collection_detail', collection_id=collection.id) }}">查看公开页</a>
+    {% endif %}
+  </div>
+</form>
+
+<script>
+  (function () {
+    const boxes = document.querySelectorAll('.collection-problem-option input[type="checkbox"]');
+    const count = document.getElementById('selected-count');
+    function refresh() {
+      if (count) count.textContent = document.querySelectorAll('.collection-problem-option input:checked').length;
+    }
+    boxes.forEach(function (box) { box.addEventListener('change', refresh); });
+    refresh();
+  })();
+</script>
+{% endblock %}

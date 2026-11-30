@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge with context %}
+{% block title %}提交 #{{ submission.id }} · Local OJ{% endblock %}
+
+{% block content %}
+{% if is_running %}
+  <div class="notice notice-info" data-auto-refresh data-running="true">
+    判题进行中，页面会自动刷新。当前状态：<strong>{{ submission.status|status_label }}</strong>
+  </div>
+{% endif %}
+
+<nav class="breadcrumb">
+  <a href="{{ url_for('public.submission_list') }}">提交记录</a>
+  <span>/</span>
+  <span>#{{ submission.id }}</span>
+</nav>
+
+<section class="page-heading submission-heading">
+  <div>
+    <p class="eyebrow">SUBMISSION #{{ submission.id }}</p>
+    <h1>{{ submission.problem_title }}</h1>
+    <div class="meta-row">
+      <span>昵称：<strong>{{ submission.username }}</strong></span>
+      <span>语言：<strong>{{ submission.language }}</strong></span>
+      <span>提交：{{ submission.created_at|dt }}</span>
+      {% if submission.judged_at %}<span>判完：{{ submission.judged_at|dt }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="result-summary">
+    {{ status_badge(submission.status) }}
+    <div class="muted small">
+      {{ submission.passed_cases }}/{{ submission.total_cases }} 测试点通过
+      {% if submission.time_ms is not none %} · 最大用时 {{ submission.time_ms }} ms{% endif %}
+    </div>
+  </div>
+</section>
+
+{% if submission.message %}
+  <div class="notice {% if submission.status == 'AC' %}notice-success{% elif submission.status in ['WA','CE','TLE','RE'] %}notice-warning{% else %}notice-info{% endif %}">
+    {{ submission.message }}
+  </div>
+{% endif %}
+
+<div class="detail-grid">
+  <div class="detail-main">
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>测试点结果</h2>
+        <span class="muted small">遇到第一个未通过测试点即停止</span>
+      </div>
+      {% if cases %}
+        <div class="table-wrap">
+          <table class="data-table compact">
+            <thead>
+              <tr>
+                <th>测试点</th>
+                <th>状态</th>
+                <th>用时</th>
+                <th>说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for case in cases %}
+                <tr>
+                  <td>#{{ case.case_no }}</td>
+                  <td>{{ status_badge(case.status) }}</td>
+                  <td>{% if case.time_ms is not none %}{{ case.time_ms }} ms{% else %}—{% endif %}</td>
+                  <td class="case-message">{{ case.message }}</td>
+                </tr>
+                {% if is_admin and case.actual_output %}
+                  <tr class="detail-extra-row">
+                    <td colspan="4">
+                      <details>
+                        <summary>管理员查看实际输出（测试点 #{{ case.case_no }}）</summary>
+                        <pre class="output-box">{{ case.actual_output }}</pre>
+                      </details>
+                    </td>
+                  </tr>
+                {% endif %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if cases|length < submission.total_cases and not is_running %}
+          <p class="muted small">
+            判题在第 {{ cases|length }} 个测试点停止，剩余
+            {{ submission.total_cases - cases|length }} 个测试点未执行。
+          </p>
+        {% endif %}
+      {% elif is_running %}
+        <p class="muted">正在等待测试点结果……</p>
+      {% else %}
+        <p class="muted">暂无测试点明细。</p>
+      {% endif %}
+    </section>
+
+    {% if submission.compile_output %}
+      <section class="panel">
+        <h2>编译器输出</h2>
+        <pre class="output-box compile-output">{{ submission.compile_output }}</pre>
+      </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2>提交的代码</h2>
+      <pre class="output-box code-view">{{ submission.source_code }}</pre>
+    </section>
+  </div>
+
+  <aside class="detail-side">
+    <div class="panel side-panel">
+      <h3>操作</h3>
+      <a class="button button-ghost button-block"
+         href="{{ url_for('public.problem_detail', problem_id=submission.problem_id) }}">返回题目</a>
+      <a class="button button-ghost button-block"
+         href="{{ url_for('public.submission_list', problem_id=submission.problem_id) }}">该题提交记录</a>
+      {% if is_admin and submission.status not in running_statuses %}
+        <form method="post" action="{{ url_for('admin.rejudge', submission_id=submission.id) }}"
+              data-confirm="确定重新判题提交 #{{ submission.id }}？">
+          <button type="submit" class="button button-block">重新判题</button>
+        </form>
+      {% endif %}
+    </div>
+
+    <div class="panel side-panel">
+      <h3>判题信息</h3>
+      <dl class="kv-list">
+        <dt>状态</dt><dd>{{ status_badge(submission.status) }}</dd>
+        <dt>通过</dt><dd>{{ submission.passed_cases }}/{{ submission.total_cases }}</dd>
+        <dt>最大用时</dt><dd>{% if submission.time_ms is not none %}{{ submission.time_ms }} ms{% else %}—{% endif %}</dd>
+        <dt>时间限制</dt><dd>{{ submission.problem_time_limit_ms }} ms / 点</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}

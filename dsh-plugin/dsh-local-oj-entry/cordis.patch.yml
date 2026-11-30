@@ -1,0 +1,5 @@
+# Bundle patch for the local OJ entry.
+# The browser half is discovered through package.json's dsh.client declaration.
+- insert:
+    - id: local-oj-entry
+      name: dsh-local-oj-entry

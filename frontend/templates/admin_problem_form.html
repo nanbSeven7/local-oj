@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}{% if mode == "new" %}新建题目{% else %}编辑题目 #{{ problem.id }}{% endif %} · Local OJ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('admin.dashboard') }}">管理后台</a>
+  <span>/</span>
+  <span>{% if mode == "new" %}新建题目{% else %}编辑题目{% endif %}</span>
+</nav>
+
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">PROBLEM EDITOR</p>
+    <h1>{% if mode == "new" %}新建题目{% else %}编辑题目 #{{ problem.id }}{% endif %}</h1>
+    <p class="subtitle">题面和测试点均保存到 SQLite。测试点文本按原样喂给程序。</p>
+  </div>
+</section>
+
+<form method="post" class="admin-form">
+  <section class="panel">
+    <h2>基本信息</h2>
+    <div class="form-grid">
+      <div class="form-row span-2">
+        <label for="title">题目标题 <span class="required">*</span></label>
+        <input id="title" name="title" type="text" maxlength="200" required
+               value="{{ problem.title }}" placeholder="例如：A+B Problem">
+      </div>
+
+      <div class="form-row span-2">
+        <label for="description">题目描述</label>
+        <textarea id="description" name="description" rows="8"
+                  placeholder="说明题意、数据范围、注意事项……">{{ problem.description }}</textarea>
+      </div>
+
+      <div class="form-row">
+        <label for="input_format">输入格式</label>
+        <textarea id="input_format" name="input_format" rows="5"
+                  placeholder="例如：一行两个整数 a, b">{{ problem.input_format }}</textarea>
+      </div>
+
+      <div class="form-row">
+        <label for="output_format">输出格式</label>
+        <textarea id="output_format" name="output_format" rows="5"
+                  placeholder="例如：输出 a+b 的值">{{ problem.output_format }}</textarea>
+      </div>
+
+      <div class="form-row">
+        <label for="sample_input">样例输入</label>
+        <textarea id="sample_input" name="sample_input" rows="6"
+                  class="mono-input" placeholder="1 2">{{ problem.sample_input }}</textarea>
+      </div>
+
+      <div class="form-row">
+        <label for="sample_output">样例输出</label>
+        <textarea id="sample_output" name="sample_output" rows="6"
+                  class="mono-input" placeholder="3">{{ problem.sample_output }}</textarea>
+      </div>
+
+      <div class="form-row span-2">
+        <label for="hint">提示（可选）</label>
+        <textarea id="hint" name="hint" rows="4"
+                  placeholder="例如：使用 long long，数据范围 1 ≤ a,b ≤ 10^18">{{ problem.hint }}</textarea>
+      </div>
+
+      <div class="form-row span-2">
+        <label for="tags">标签</label>
+        <input id="tags" name="tags" type="text" list="tag-options"
+               value="{{ problem.tags|join(', ') }}"
+               placeholder="例如：模拟, 数组, 贪心">
+        <datalist id="tag-options">
+          {% for tag in tag_options %}
+            <option value="{{ tag }}"></option>
+          {% endfor %}
+        </datalist>
+        <p class="muted small form-help">
+          用逗号分隔，可输入已有标签或直接创建新标签；最多 20 个，单个不超过 30 个字符。
+        </p>
+      </div>
+
+      <div class="form-row">
+        <label for="time_limit_ms">每个测试点时间限制（毫秒）<span class="required">*</span></label>
+        <input id="time_limit_ms" name="time_limit_ms" type="number" min="100" max="60000"
+               step="100" required value="{{ problem.time_limit_ms }}">
+      </div>
+
+      <div class="form-row checkbox-row">
+        <label class="checkbox-label">
+          <input type="checkbox" name="is_visible" value="1"
+                 {% if problem.is_visible %}checked{% endif %}>
+          在用户端显示这道题
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>隐藏测试点</h2>
+        <p class="muted small">
+          至少 1 组。保存时会整体替换原有测试点；测试输入和标准答案不会展示给普通用户。
+        </p>
+      </div>
+      <button type="button" class="button button-small" id="add-test-case">＋ 添加测试点</button>
+    </div>
+
+    <div id="test-cases" class="test-case-list" data-test-case-editor>
+      {% for case in cases %}
+        <div class="test-case" data-test-case>
+          <div class="test-case-head">
+            <strong>测试点 <span class="test-case-index">{{ loop.index }}</span></strong>
+            <div class="test-case-actions">
+              <button type="button" class="button button-small button-ghost" data-move-up>上移</button>
+              <button type="button" class="button button-small button-ghost" data-move-down>下移</button>
+              <button type="button" class="button button-small button-danger" data-remove-case>删除</button>
+            </div>
+          </div>
+          <div class="test-case-grid">
+            <label>
+              <span>测试输入（stdin）</span>
+              <textarea name="case_input" rows="7" class="mono-input" spellcheck="false"
+                        placeholder="原样喂给程序的标准输入">
+{{ case.input_data }}</textarea>
+            </label>
+            <label>
+              <span>标准答案（期望 stdout）</span>
+              <textarea name="case_output" rows="7" class="mono-input" spellcheck="false"
+                        placeholder="期望的标准输出">
+{{ case.expected_output }}</textarea>
+            </label>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+
+    <p class="muted small">
+      比对时会忽略每行行末空格和末尾空行，但保留行首空格与行内空格。
+    </p>
+  </section>
+
+  <div class="sticky-actions">
+    <button type="submit" class="button">保存题目</button>
+    <a class="button button-ghost" href="{{ url_for('admin.dashboard') }}">取消</a>
+    {% if mode == "edit" %}
+      <a class="text-link danger-link" href="{{ url_for('public.problem_detail', problem_id=problem.id) }}"
+         target="_blank" rel="noopener">在新标签页查看题目</a>
+    {% endif %}
+  </div>
+</form>
+
+<template id="test-case-template">
+  <div class="test-case" data-test-case>
+    <div class="test-case-head">
+      <strong>测试点 <span class="test-case-index"></span></strong>
+      <div class="test-case-actions">
+        <button type="button" class="button button-small button-ghost" data-move-up>上移</button>
+        <button type="button" class="button button-small button-ghost" data-move-down>下移</button>
+        <button type="button" class="button button-small button-danger" data-remove-case>删除</button>
+      </div>
+    </div>
+    <div class="test-case-grid">
+      <label>
+        <span>测试输入（stdin）</span>
+        <textarea name="case_input" rows="7" class="mono-input" spellcheck="false"
+                  placeholder="原样喂给程序的标准输入"></textarea>
+      </label>
+      <label>
+        <span>标准答案（期望 stdout）</span>
+        <textarea name="case_output" rows="7" class="mono-input" spellcheck="false"
+                  placeholder="期望的标准输出"></textarea>
+      </label>
+    </div>
+  </div>
+</template>
+{% endblock %}

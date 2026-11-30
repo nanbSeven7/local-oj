@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}题单合集 · Local OJ{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">COLLECTIONS</p>
+    <h1>题单合集</h1>
+    <p class="subtitle">按专题组织的题目入口。合集不会改变首页题目列表，所有题目仍然可以在首页查看。</p>
+  </div>
+</section>
+
+{% if collections %}
+  <div class="collection-grid">
+    {% for collection in collections %}
+      <a class="collection-card" href="{{ url_for('public.collection_detail', collection_id=collection.id) }}">
+        <div class="collection-card-head">
+          <h2>{{ collection.name }}</h2>
+          <span class="collection-card-count">{{ collection.problem_count }} 道</span>
+        </div>
+        <p>{{ collection.description or "暂无合集说明。" }}</p>
+        <span class="text-link">进入合集 →</span>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty-state">
+    <h2>还没有公开合集</h2>
+    <p>管理员可以在后台创建合集并加入题目。</p>
+  </div>
+{% endif %}
+{% endblock %}

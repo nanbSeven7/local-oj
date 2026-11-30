@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Local OJ{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="{{ url_for('public.index') }}">
+        <span class="brand-mark">&lt;/&gt;</span>
+        <span>
+          <strong>{{ app_name }}</strong>
+          <small>本机算法练习</small>
+        </span>
+      </a>
+      <nav class="nav">
+        <a href="{{ url_for('public.index') }}">题目</a>
+        <a href="{{ url_for('public.collection_list') }}">合集</a>
+        <a href="{{ url_for('public.submission_list') }}">提交记录</a>
+        {% if is_admin %}
+          <a href="{{ url_for('admin.dashboard') }}">管理后台</a>
+          <form method="post" action="{{ url_for('admin.logout') }}" class="inline-form">
+            <button type="submit" class="link-button">退出</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('admin.login') }}">管理员登录</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-list">
+          {% for category, message in messages %}
+            <div class="flash flash-{{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <span>Local OJ · 仅用于本机算法学习</span>
+      <span class="warning-text">无沙箱隔离，禁止公网暴露</span>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

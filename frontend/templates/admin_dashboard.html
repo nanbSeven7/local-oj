@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tag_badges with context %}
+{% block title %}管理后台 · Local OJ{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">ADMIN</p>
+    <h1>管理后台</h1>
+    <p class="subtitle">管理题目、隐藏测试点与提交记录。</p>
+  </div>
+  <div class="heading-actions">
+    <a class="button" href="{{ url_for('admin.create_problem') }}">＋ 新建题目</a>
+    <a class="button button-ghost" href="{{ url_for('admin.collections_dashboard') }}">合集管理</a>
+    <a class="button button-ghost" href="{{ url_for('admin.submission_list') }}">全部提交</a>
+  </div>
+</section>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-value">{{ stats.problem_count }}</span>
+    <span class="stat-label">题目总数</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-value">{{ stats.submission_count }}</span>
+    <span class="stat-label">提交总数</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-value">{{ stats.running_count }}</span>
+    <span class="stat-label">排队/判题中</span>
+  </div>
+</section>
+
+<section class="panel toolchain-panel">
+  <div>
+    <h2>判题环境</h2>
+    {% if gxx_ready %}
+      <p class="notice notice-success inline-notice">g++ 已就绪。提交将使用 <code>g++ -std=c++17 -O2</code> 编译（Windows 额外加 <code>-static</code>）。</p>
+      <p class="muted small path-text">{{ gxx_path }}</p>
+    {% else %}
+      <p class="notice notice-warning inline-notice">
+        未找到 g++，所有提交都会返回 SE。请安装 MinGW-w64/MSYS2，或设置
+        <code>OJ_GXX</code> 为 <code>g++.exe</code> 的完整路径后重启服务。
+      </p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-heading">
+    <h2>题目管理</h2>
+    <span class="muted small">删除题目会同时删除该题测试点和全部提交记录</span>
+  </div>
+
+  {% if problems %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>题目</th>
+            <th>标签</th>
+            <th>可见</th>
+            <th>限时</th>
+            <th>测试点</th>
+            <th>提交数</th>
+            <th>AC次数</th>
+            <th>更新时间</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for problem in problems %}
+            <tr>
+              <td class="muted">{{ problem.id }}</td>
+              <td>
+                <a class="problem-link" href="{{ url_for('public.problem_detail', problem_id=problem.id) }}">
+                  {{ problem.title }}
+                </a>
+              </td>
+              <td>
+                {{ tag_badges(problem.tag_names|tag_list) }}
+              </td>
+              <td>
+                {% if problem.is_visible %}
+                  <span class="badge badge-visible">显示</span>
+                {% else %}
+                  <span class="badge badge-hidden">隐藏</span>
+                {% endif %}
+              </td>
+              <td>{{ problem.time_limit_ms }} ms</td>
+              <td>{{ problem.test_count }}</td>
+              <td>{{ problem.submission_count }}</td>
+              <td><span class="ac-count">{{ problem.ac_count }}</span></td>
+              <td class="muted small">{{ problem.updated_at|dt }}</td>
+              <td class="col-action action-group">
+                <a class="button button-small button-ghost"
+                   href="{{ url_for('admin.edit_problem', problem_id=problem.id) }}">编辑</a>
+                <form method="post" class="inline-form"
+                      action="{{ url_for('admin.toggle_problem', problem_id=problem.id) }}">
+                  <button type="submit" class="button button-small button-ghost">
+                    {% if problem.is_visible %}隐藏{% else %}显示{% endif %}
+                  </button>
+                </form>
+                <form method="post" class="inline-form"
+                      action="{{ url_for('admin.delete_problem', problem_id=problem.id) }}"
+                      data-confirm="确定删除题目「{{ problem.title }}」？测试点和 {{ problem.submission_count }} 条提交也会被删除，不可恢复。">
+                  <button type="submit" class="button button-small button-danger">删除</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h2>还没有题目</h2>
+      <p>点击“新建题目”，录入题面、样例和至少一个测试点。</p>
+      <a class="button" href="{{ url_for('admin.create_problem') }}">新建第一道题</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

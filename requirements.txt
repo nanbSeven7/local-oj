@@ -1,0 +1,2 @@
+# 本项目只依赖 Flask；SQLite 和 HTTP 服务都使用 Python 标准库。
+Flask>=3.0,<4.0
