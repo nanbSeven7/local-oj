@@ -47,3 +47,6 @@ tools/reference_solutions/
 # ===== 临时文件 =====
 *.tmp
 *.bak
+
+# ===== 私有题库文档（本机保留，不公开）=====
+README.private.md
