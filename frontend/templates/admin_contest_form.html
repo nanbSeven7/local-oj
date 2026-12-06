@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}{% if mode == "new" %}新建比赛{% else %}编辑比赛 #{{ contest.id }}{% endif %} · Local OJ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('admin.dashboard') }}">管理后台</a><span>/</span>
+  <a href="{{ url_for('admin.contests_dashboard') }}">比赛管理</a><span>/</span>
+  <span>{% if mode == "new" %}新建{% else %}编辑{% endif %}</span>
+</nav>
+
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">CONTEST EDITOR</p>
+    <h1>{% if mode == "new" %}新建比赛{% else %}编辑比赛 #{{ contest.id }}{% endif %}</h1>
+    <p class="subtitle">ACM 按通过题数和罚时排名；蓝桥杯按每题、每个测试点的分数累计。</p>
+  </div>
+</section>
+
+<form method="post" class="admin-form" id="contest-form">
+  <section class="panel">
+    <h2>比赛信息</h2>
+    <div class="form-grid">
+      <div class="form-row span-2">
+        <label for="title">比赛名称 <span class="required">*</span></label>
+        <input id="title" name="title" maxlength="200" required value="{{ contest.title }}"
+               placeholder="例如：周末模拟赛 #1">
+      </div>
+      <div class="form-row span-2">
+        <label for="description">比赛说明</label>
+        <textarea id="description" name="description" rows="4"
+                  placeholder="比赛规则、注意事项……">{{ contest.description }}</textarea>
+      </div>
+      <div class="form-row">
+        <label for="start_at">开始时间 <span class="required">*</span></label>
+        <input id="start_at" name="start_at" type="datetime-local" required
+               value="{{ contest.start_at_input }}">
+      </div>
+      <div class="form-row">
+        <label for="duration_minutes">比赛时长（分钟） <span class="required">*</span></label>
+        <input id="duration_minutes" name="duration_minutes" type="number" min="1" max="10080"
+               required value="{{ contest.duration_minutes }}">
+      </div>
+      <div class="form-row">
+        <label for="format">赛制 <span class="required">*</span></label>
+        <select id="format" name="format">
+          <option value="ACM" {% if contest.format == 'ACM' %}selected{% endif %}>ACM 赛制（罚时）</option>
+          <option value="LANQIAO" {% if contest.format == 'LANQIAO' %}selected{% endif %}>蓝桥杯赛制（按测试点分数）</option>
+        </select>
+      </div>
+      <div class="form-row checkbox-row">
+        <label class="checkbox-label">
+          <input type="checkbox" name="is_visible" value="1" {% if contest.is_visible %}checked{% endif %}>
+          在用户端显示这场比赛
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>比赛题目</h2>
+        <p class="muted small">从题库勾选题目。已勾选的题目会出现在比赛页，题目本身仍保留在首页题库。</p>
+      </div>
+      {% if mode == "edit" %}
+        <a class="button button-small"
+           href="{{ url_for('admin.create_problem', contest_id=contest.id) }}">＋ 添加新题目</a>
+      {% else %}
+        <button type="submit" class="button button-small" name="next_action" value="add_problem">
+          ＋ 保存比赛并添加题目
+        </button>
+      {% endif %}
+    </div>
+
+    <div class="contest-problem-picker">
+      {% for problem in problems %}
+        <label class="contest-problem-option">
+          <input type="checkbox" name="problem_ids" value="{{ problem.id }}"
+                 class="contest-problem-check"
+                 data-problem-id="{{ problem.id }}"
+                 data-title="{{ problem.title }}"
+                 data-test-count="{{ problem.test_count }}"
+                 {% if problem.id in selected_ids %}checked{% endif %}>
+          <span class="collection-problem-id">#{{ problem.id }}</span>
+          <span class="collection-problem-title">{{ problem.title }}</span>
+          <span class="muted small">{{ problem.test_count }} 点</span>
+          {% if not problem.is_visible %}<span class="badge badge-hidden">隐藏</span>{% endif %}
+        </label>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel" id="lanqiao-score-panel">
+    <div class="panel-heading">
+      <div>
+        <h2>蓝桥杯测试点分数</h2>
+        <p class="muted small">只有蓝桥杯赛制使用；每个测试点通过后获得对应分数。ACM 赛制忽略此区域。</p>
+      </div>
+    </div>
+    <div id="contest-score-configs"></div>
+    <p class="muted small" id="contest-score-empty">请先勾选题目。</p>
+  </section>
+
+  <div class="sticky-actions">
+    <button type="submit" class="button">{% if mode == "new" %}创建比赛{% else %}保存比赛{% endif %}</button>
+    <a class="button button-ghost" href="{{ url_for('admin.contests_dashboard') }}">取消</a>
+    {% if mode == "edit" %}
+      <a class="text-link" href="{{ url_for('public.contest_detail', contest_id=contest.id) }}">查看比赛页</a>
+    {% endif %}
+  </div>
+</form>
+
+<script>
+  (function () {
+    const checks = document.querySelectorAll('.contest-problem-check');
+    const configs = document.getElementById('contest-score-configs');
+    const empty = document.getElementById('contest-score-empty');
+    const format = document.getElementById('format');
+    const scorePanel = document.getElementById('lanqiao-score-panel');
+    const existing = {{ case_scores|tojson }};
+    const built = new Set();
+
+    function buildConfig(check) {
+      const pid = check.dataset.problemId;
+      if (built.has(pid)) return;
+      const count = Number(check.dataset.testCount);
+      const card = document.createElement('div');
+      card.className = 'contest-score-config';
+      card.dataset.problemId = pid;
+      const head = document.createElement('div');
+      head.className = 'contest-score-config-head';
+      head.textContent = '#' + pid + ' ' + check.dataset.title;
+      card.appendChild(head);
+      if (count === 0) {
+        const note = document.createElement('p');
+        note.className = 'muted small';
+        note.textContent = '这道题还没有测试点。';
+        card.appendChild(note);
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'contest-score-grid';
+        for (let i = 1; i <= count; i++) {
+          const label = document.createElement('label');
+          label.textContent = '测试点 ' + i + ' 分数';
+          const input = document.createElement('input');
+          input.type = 'number';
+          input.min = '0';
+          input.max = '100000';
+          input.name = 'case_score_' + pid + '_' + i;
+          input.value = existing[pid + '_' + i] || 0;
+          label.appendChild(input);
+          grid.appendChild(label);
+        }
+        card.appendChild(grid);
+      }
+      configs.appendChild(card);
+      built.add(pid);
+    }
+
+    function refresh() {
+      const isLanqiao = format.value === 'LANQIAO';
+      scorePanel.hidden = !isLanqiao;
+      checks.forEach(function (check) {
+        if (check.checked && isLanqiao) buildConfig(check);
+      });
+      empty.hidden = configs.children.length > 0;
+    }
+
+    checks.forEach(function (check) {
+      check.addEventListener('change', refresh);
+    });
+    format.addEventListener('change', refresh);
+    refresh();
+  })();
+</script>
+{% endblock %}

@@ -82,6 +82,7 @@
     const usernameInput = document.getElementById("username");
     const codeInput = document.getElementById("source-code");
     const problemId = Number(submissionForm.dataset.problemId);
+    const contestId = Number(submissionForm.dataset.contestId || 0);
     const usernameKey = "local-oj.username";
 
     try {
@@ -118,7 +119,10 @@
       const meta = make("div", "result-meta");
       meta.textContent =
         "通过 " + data.passed_cases + "/" + data.total_cases +
-        (data.time_ms !== null && data.time_ms !== undefined ? " · 最大用时 " + data.time_ms + " ms" : "");
+        (data.time_ms !== null && data.time_ms !== undefined ? " · 最大用时 " + data.time_ms + " ms" : "") +
+        (data.score !== null && data.score !== undefined && Number(data.score) > 0
+          ? " · 得分 " + data.score
+          : "");
       header.appendChild(statusBox);
       header.appendChild(meta);
       panel.appendChild(header);
@@ -229,6 +233,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             problem_id: problemId,
+            contest_id: contestId || undefined,
             username: username,
             source_code: sourceCode,
           }),
@@ -432,12 +437,71 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 所有带 data-confirm 的表单，提交前确认（删除题目、重判等）
+  // 所有带 data-confirm 的表单，使用页面内确认框（内置浏览器可能屏蔽原生 confirm）
   // ---------------------------------------------------------------------------
+  let confirmLayer = null;
+
+  function closeConfirm() {
+    if (confirmLayer && confirmLayer.parentNode) {
+      confirmLayer.parentNode.removeChild(confirmLayer);
+    }
+    confirmLayer = null;
+  }
+
+  function showConfirm(message, onConfirm) {
+    closeConfirm();
+    const layer = document.createElement("div");
+    layer.className = "oj-confirm-backdrop";
+    const dialog = document.createElement("div");
+    dialog.className = "oj-confirm-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const text = document.createElement("p");
+    text.textContent = message;
+    const actions = document.createElement("div");
+    actions.className = "oj-confirm-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "button button-ghost";
+    cancel.textContent = "取消";
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "button button-danger";
+    ok.textContent = "确认";
+    cancel.addEventListener("click", closeConfirm);
+    ok.addEventListener("click", function () {
+      closeConfirm();
+      onConfirm();
+    });
+    layer.addEventListener("click", function (event) {
+      if (event.target === layer) closeConfirm();
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(ok);
+    dialog.appendChild(text);
+    dialog.appendChild(actions);
+    layer.appendChild(dialog);
+    document.body.appendChild(layer);
+    confirmLayer = layer;
+    cancel.focus();
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && confirmLayer) closeConfirm();
+  });
+
   document.querySelectorAll("form[data-confirm]").forEach(function (form) {
     form.addEventListener("submit", function (event) {
+      if (form.dataset.confirmed === "1") return;
+      event.preventDefault();
       const message = form.getAttribute("data-confirm") || "确定执行此操作？";
-      if (!window.confirm(message)) event.preventDefault();
+      showConfirm(message, function () {
+        form.dataset.confirmed = "1";
+        form.requestSubmit();
+        window.setTimeout(function () {
+          delete form.dataset.confirmed;
+        }, 1000);
+      });
     });
   });
 

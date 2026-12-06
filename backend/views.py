@@ -6,6 +6,12 @@ from flask import Blueprint, abort, current_app, jsonify, render_template, reque
 
 from . import constants as C
 from .auth import is_admin
+from .contests import (
+    contest_status,
+    contest_status_label,
+    format_name,
+    parse_datetime,
+)
 from .db import get_db
 
 public_bp = Blueprint("public", __name__)
@@ -195,6 +201,209 @@ def collection_detail(collection_id: int):
         "collection_detail.html",
         collection=collection,
         problems=problems,
+    )
+
+
+@public_bp.get("/contests")
+def contest_list():
+    """公开比赛列表。"""
+    db = get_db()
+    rows = db.execute(
+        """
+        SELECT c.*,
+               (SELECT COUNT(*) FROM contest_problems cp WHERE cp.contest_id = c.id) AS problem_count,
+               (SELECT COUNT(*) FROM submissions s WHERE s.contest_id = c.id) AS submission_count
+          FROM contests c
+         WHERE c.is_visible = 1
+         ORDER BY c.start_at DESC, c.id DESC
+        """
+    ).fetchall()
+    contests = []
+    for row in rows:
+        item = dict(row)
+        item["status"] = contest_status(item)
+        item["status_label"] = contest_status_label(item["status"])
+        item["format_name"] = format_name(item["format"])
+        contests.append(item)
+    return render_template("contests.html", contests=contests)
+
+
+@public_bp.get("/contests/<int:contest_id>")
+def contest_detail(contest_id: int):
+    """比赛详情和题目列表。"""
+    db = get_db()
+    contest = db.execute("SELECT * FROM contests WHERE id = ?", (contest_id,)).fetchone()
+    if contest is None:
+        abort(404)
+    if not contest["is_visible"] and not is_admin():
+        abort(404)
+    contest_data = dict(contest)
+    status = contest_status(contest_data)
+    contest_data["status"] = status
+    contest_data["status_label"] = contest_status_label(status)
+    contest_data["format_name"] = format_name(contest_data["format"])
+
+    problems = db.execute(
+        """
+        SELECT p.*, cp.position, cp.score AS contest_score,
+               (SELECT COUNT(*) FROM test_cases t WHERE t.problem_id = p.id) AS test_count,
+               (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submission_count,
+               (SELECT GROUP_CONCAT(t.name, ',')
+                  FROM problem_tags pt JOIN tags t ON t.id = pt.tag_id
+                 WHERE pt.problem_id = p.id) AS tag_names
+          FROM contest_problems cp
+          JOIN problems p ON p.id = cp.problem_id
+         WHERE cp.contest_id = ?
+         ORDER BY cp.position, p.id
+        """,
+        (contest_id,),
+    ).fetchall()
+
+    return render_template(
+        "contest_detail.html",
+        contest=contest_data,
+        problems=problems,
+        contest_can_submit=(status == "running"),
+    )
+
+
+@public_bp.get("/contests/<int:contest_id>/standings")
+def contest_standings(contest_id: int):
+    """ACM 罚时榜 / 蓝桥杯分数榜。"""
+    db = get_db()
+    contest = db.execute("SELECT * FROM contests WHERE id = ?", (contest_id,)).fetchone()
+    if contest is None:
+        abort(404)
+    if not contest["is_visible"] and not is_admin():
+        abort(404)
+    contest_data = dict(contest)
+    status = contest_status(contest_data)
+    contest_data["status"] = status
+    contest_data["status_label"] = contest_status_label(status)
+    contest_data["format_name"] = format_name(contest_data["format"])
+
+    submissions = db.execute(
+        """
+        SELECT username, problem_id, status, score, created_at
+          FROM submissions
+         WHERE contest_id = ?
+         ORDER BY username, problem_id, created_at, id
+        """,
+        (contest_id,),
+    ).fetchall()
+
+    standings = []
+    if contest_data["format"] == "ACM":
+        users: dict[str, dict] = {}
+        for s in submissions:
+            user = users.setdefault(
+                s["username"],
+                {"username": s["username"], "solved": 0, "penalty": 0, "wrong": {}, "solved_ids": set()},
+            )
+            pid = s["problem_id"]
+            if pid in user["solved_ids"]:
+                continue
+            if s["status"] == "AC":
+                minutes = max(
+                    0,
+                    int(
+                        (parse_datetime(s["created_at"]) - parse_datetime(contest_data["start_at"]))
+                        .total_seconds()
+                        // 60
+                    ),
+                )
+                user["penalty"] += minutes + 20 * user["wrong"].get(pid, 0)
+                user["solved"] += 1
+                user["solved_ids"].add(pid)
+            else:
+                user["wrong"][pid] = user["wrong"].get(pid, 0) + 1
+        standings = sorted(
+            users.values(),
+            key=lambda u: (-u["solved"], u["penalty"], u["username"]),
+        )
+    else:
+        users: dict[str, dict] = {}
+        for s in submissions:
+            user = users.setdefault(
+                s["username"],
+                {"username": s["username"], "total_score": 0, "last_time": "", "best": {}},
+            )
+            pid = s["problem_id"]
+            if int(s["score"] or 0) > user["best"].get(pid, 0):
+                user["best"][pid] = int(s["score"] or 0)
+            if s["created_at"] > user["last_time"]:
+                user["last_time"] = s["created_at"]
+        for user in users.values():
+            user["total_score"] = sum(user["best"].values())
+        standings = sorted(
+            users.values(),
+            key=lambda u: (-u["total_score"], u["last_time"], u["username"]),
+        )
+
+    return render_template(
+        "contest_standings.html",
+        contest=contest_data,
+        standings=standings,
+    )
+
+
+@public_bp.get("/contests/<int:contest_id>/problems/<int:problem_id>")
+def contest_problem(contest_id: int, problem_id: int):
+    """比赛内题目页，复用普通题目编辑器，但提交带 contest_id。"""
+    db = get_db()
+    contest = db.execute("SELECT * FROM contests WHERE id = ?", (contest_id,)).fetchone()
+    if contest is None:
+        abort(404)
+    if not contest["is_visible"] and not is_admin():
+        abort(404)
+    member = db.execute(
+        "SELECT 1 FROM contest_problems WHERE contest_id = ? AND problem_id = ?",
+        (contest_id, problem_id),
+    ).fetchone()
+    if member is None:
+        abort(404)
+
+    status = contest_status(contest)
+    if status == "upcoming" and not is_admin():
+        abort(404)
+
+    problem = db.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone()
+    if problem is None:
+        abort(404)
+
+    test_count = db.execute(
+        "SELECT COUNT(*) AS n FROM test_cases WHERE problem_id = ?", (problem_id,)
+    ).fetchone()["n"]
+    recent_submissions = db.execute(
+        """
+        SELECT id, username, status, passed_cases, total_cases, time_ms, created_at
+          FROM submissions
+         WHERE contest_id = ? AND problem_id = ?
+         ORDER BY id DESC
+         LIMIT 8
+        """,
+        (contest_id, problem_id),
+    ).fetchall()
+    problem_tags = [
+        row["name"]
+        for row in db.execute(
+            """
+            SELECT t.name FROM problem_tags pt JOIN tags t ON t.id = pt.tag_id
+             WHERE pt.problem_id = ? ORDER BY t.name COLLATE NOCASE
+            """,
+            (problem_id,),
+        ).fetchall()
+    ]
+    return render_template(
+        "problem.html",
+        problem=problem,
+        test_count=test_count,
+        recent_submissions=recent_submissions,
+        problem_tags=problem_tags,
+        contest=contest,
+        contest_format_name=format_name(contest["format"]),
+        contest_status_label=contest_status_label(status),
+        contest_can_submit=(status == "running"),
     )
 
 

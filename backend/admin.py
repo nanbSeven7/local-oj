@@ -13,7 +13,9 @@ from __future__ import annotations
 import hmac
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from .contests import end_from_start, normalize_datetime, parse_datetime
 
 from flask import (
     Blueprint,
@@ -412,10 +414,297 @@ def delete_collection(collection_id: int):
     return redirect(url_for("admin.collections_dashboard"))
 
 
+def _contest_options(db):
+    return db.execute(
+        """
+        SELECT p.id, p.title, p.is_visible,
+               (SELECT COUNT(*) FROM test_cases t WHERE t.problem_id = p.id) AS test_count
+          FROM problems p
+         ORDER BY p.id
+        """
+    ).fetchall()
+
+
+def _parse_contest_form(db):
+    title = _text(request.form.get("title"), MAX_TITLE_LENGTH)
+    description = _text(request.form.get("description"), MAX_TEXT_LENGTH)
+    start_raw = (request.form.get("start_at") or "").strip()
+    try:
+        start = parse_datetime(start_raw)
+    except ValueError:
+        start = None
+    try:
+        duration = int(request.form.get("duration_minutes", "120"))
+    except ValueError:
+        duration = 0
+    fmt = (request.form.get("format") or "ACM").strip().upper()
+    if fmt not in {"ACM", "LANQIAO"}:
+        fmt = "ACM"
+    is_visible = 1 if request.form.get("is_visible") else 0
+
+    options = {row["id"]: row for row in _contest_options(db)}
+    problem_ids: list[int] = []
+    for raw in request.form.getlist("problem_ids"):
+        try:
+            pid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if pid in options and pid not in problem_ids:
+            problem_ids.append(pid)
+
+    case_scores: dict[str, int] = {}
+    problem_scores: dict[int, int] = {}
+    if fmt == "LANQIAO":
+        for pid in problem_ids:
+            count = int(options[pid]["test_count"])
+            total = 0
+            for case_no in range(1, count + 1):
+                raw = request.form.get(f"case_score_{pid}_{case_no}", "0")
+                try:
+                    value = max(0, min(100000, int(raw)))
+                except (TypeError, ValueError):
+                    value = 0
+                case_scores[f"{pid}_{case_no}"] = value
+                total += value
+            problem_scores[pid] = total
+
+    errors = []
+    if not title:
+        errors.append("比赛名称不能为空。")
+    if start is None:
+        errors.append("开始时间格式不正确。")
+    if not (1 <= duration <= 7 * 24 * 60):
+        errors.append("比赛时长必须在 1 到 10080 分钟之间。")
+    return {
+        "title": title,
+        "description": description,
+        "start_at": start,
+        "end_at": end_from_start(start, duration) if start else None,
+        "duration_minutes": duration,
+        "format": fmt,
+        "is_visible": is_visible,
+        "problem_ids": problem_ids,
+        "case_scores": case_scores,
+        "problem_scores": problem_scores,
+    }, errors
+
+
+def _contest_form_context(contest, problem_ids, case_scores, mode: str):
+    db = get_db()
+    return {
+        "contest": contest,
+        "problems": _contest_options(db),
+        "selected_ids": set(problem_ids),
+        "case_scores": case_scores,
+        "mode": mode,
+    }
+
+
+@admin_bp.get("/contests")
+@admin_required
+def contests_dashboard():
+    db = get_db()
+    contests = db.execute(
+        """
+        SELECT c.*,
+               (SELECT COUNT(*) FROM contest_problems cp WHERE cp.contest_id = c.id) AS problem_count,
+               (SELECT COUNT(*) FROM submissions s WHERE s.contest_id = c.id) AS submission_count
+          FROM contests c
+         ORDER BY c.start_at DESC, c.id DESC
+        """
+    ).fetchall()
+    return render_template("admin_contests.html", contests=contests)
+
+
+@admin_bp.route("/contests/new", methods=["GET", "POST"])
+@admin_required
+def create_contest():
+    db = get_db()
+    default_start = datetime.now().astimezone() + timedelta(minutes=10)
+    contest = {
+        "title": "",
+        "description": "",
+        "start_at": default_start.isoformat(timespec="seconds"),
+        "start_at_input": default_start.strftime("%Y-%m-%dT%H:%M"),
+        "duration_minutes": 120,
+        "format": "ACM",
+        "is_visible": 1,
+    }
+    selected_ids: list[int] = []
+    case_scores: dict[str, int] = {}
+
+    if request.method == "POST":
+        data, errors = _parse_contest_form(db)
+        contest = {
+            "title": data["title"],
+            "description": data["description"],
+            "start_at": data["start_at"].isoformat(timespec="seconds") if data["start_at"] else "",
+            "start_at_input": data["start_at"].strftime("%Y-%m-%dT%H:%M") if data["start_at"] else "",
+            "duration_minutes": data["duration_minutes"],
+            "format": data["format"],
+            "is_visible": data["is_visible"],
+        }
+        selected_ids = data["problem_ids"]
+        case_scores = data["case_scores"]
+        if not errors:
+            now = _now_iso()
+            try:
+                with db:
+                    cur = db.execute(
+                        """
+                        INSERT INTO contests
+                            (title, description, start_at, end_at, duration_minutes,
+                             format, is_visible, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            data["title"], data["description"],
+                            data["start_at"].isoformat(timespec="seconds"),
+                            data["end_at"].isoformat(timespec="seconds"),
+                            data["duration_minutes"], data["format"], data["is_visible"],
+                            now, now,
+                        ),
+                    )
+                    contest_id = int(cur.lastrowid)
+                    for position, pid in enumerate(data["problem_ids"]):
+                        db.execute(
+                            """
+                            INSERT INTO contest_problems (contest_id, problem_id, position, score)
+                            VALUES (?, ?, ?, ?)
+                            """,
+                            (contest_id, pid, position, data["problem_scores"].get(pid, 0)),
+                        )
+                    for key, value in data["case_scores"].items():
+                        pid_text, case_text = key.split("_", 1)
+                        db.execute(
+                            """
+                            INSERT INTO contest_case_scores (contest_id, problem_id, case_no, score)
+                            VALUES (?, ?, ?, ?)
+                            """,
+                            (contest_id, int(pid_text), int(case_text), value),
+                        )
+                flash("比赛已创建。", "success")
+                if request.form.get("next_action") == "add_problem":
+                    return redirect(
+                        url_for("admin.create_problem", contest_id=contest_id)
+                    )
+                return redirect(url_for("admin.contests_dashboard"))
+            except Exception:  # noqa: BLE001
+                current_app.logger.exception("创建比赛失败")
+                errors.append("创建比赛失败，请查看服务日志。")
+        for error in errors:
+            flash(error, "error")
+
+    return render_template("admin_contest_form.html", **_contest_form_context(
+        contest, selected_ids, case_scores, "new"
+    ))
+
+
+@admin_bp.route("/contests/<int:contest_id>/edit", methods=["GET", "POST"])
+@admin_required
+def edit_contest(contest_id: int):
+    db = get_db()
+    existing = db.execute("SELECT * FROM contests WHERE id = ?", (contest_id,)).fetchone()
+    if existing is None:
+        abort(404)
+
+    selected_ids = [
+        row["problem_id"]
+        for row in db.execute(
+            "SELECT problem_id FROM contest_problems WHERE contest_id = ? ORDER BY position, problem_id",
+            (contest_id,),
+        ).fetchall()
+    ]
+    case_scores = {
+        f"{row['problem_id']}_{row['case_no']}": row["score"]
+        for row in db.execute(
+            "SELECT problem_id, case_no, score FROM contest_case_scores WHERE contest_id = ?",
+            (contest_id,),
+        ).fetchall()
+    }
+    start = parse_datetime(existing["start_at"])
+    contest = dict(existing)
+    contest["start_at_input"] = start.strftime("%Y-%m-%dT%H:%M")
+
+    if request.method == "POST":
+        data, errors = _parse_contest_form(db)
+        contest = {
+            "id": contest_id,
+            "title": data["title"],
+            "description": data["description"],
+            "start_at": data["start_at"].isoformat(timespec="seconds") if data["start_at"] else "",
+            "start_at_input": data["start_at"].strftime("%Y-%m-%dT%H:%M") if data["start_at"] else "",
+            "duration_minutes": data["duration_minutes"],
+            "format": data["format"],
+            "is_visible": data["is_visible"],
+        }
+        selected_ids = data["problem_ids"]
+        case_scores = data["case_scores"]
+        if not errors:
+            now = _now_iso()
+            try:
+                with db:
+                    db.execute(
+                        """
+                        UPDATE contests
+                           SET title=?, description=?, start_at=?, end_at=?,
+                               duration_minutes=?, format=?, is_visible=?, updated_at=?
+                         WHERE id=?
+                        """,
+                        (
+                            data["title"], data["description"],
+                            data["start_at"].isoformat(timespec="seconds"),
+                            data["end_at"].isoformat(timespec="seconds"),
+                            data["duration_minutes"], data["format"], data["is_visible"],
+                            now, contest_id,
+                        ),
+                    )
+                    db.execute("DELETE FROM contest_problems WHERE contest_id=?", (contest_id,))
+                    db.execute("DELETE FROM contest_case_scores WHERE contest_id=?", (contest_id,))
+                    for position, pid in enumerate(data["problem_ids"]):
+                        db.execute(
+                            "INSERT INTO contest_problems (contest_id,problem_id,position,score) VALUES (?,?,?,?)",
+                            (contest_id, pid, position, data["problem_scores"].get(pid, 0)),
+                        )
+                    for key, value in data["case_scores"].items():
+                        pid_text, case_text = key.split("_", 1)
+                        db.execute(
+                            "INSERT INTO contest_case_scores (contest_id,problem_id,case_no,score) VALUES (?,?,?,?)",
+                            (contest_id, int(pid_text), int(case_text), value),
+                        )
+                flash("比赛已更新。", "success")
+                return redirect(url_for("admin.contests_dashboard"))
+            except Exception:  # noqa: BLE001
+                current_app.logger.exception("更新比赛 #%s 失败", contest_id)
+                errors.append("更新比赛失败，请查看服务日志。")
+        for error in errors:
+            flash(error, "error")
+
+    return render_template("admin_contest_form.html", **_contest_form_context(
+        contest, selected_ids, case_scores, "edit"
+    ))
+
+
+@admin_bp.post("/contests/<int:contest_id>/delete")
+@admin_required
+def delete_contest(contest_id: int):
+    db = get_db()
+    row = db.execute("SELECT title FROM contests WHERE id = ?", (contest_id,)).fetchone()
+    if row is None:
+        abort(404)
+    with db:
+        # 现有数据库的 contest_id 是通过 ALTER 添加的，显式清理比赛提交。
+        db.execute("DELETE FROM submissions WHERE contest_id = ?", (contest_id,))
+        db.execute("DELETE FROM contests WHERE id = ?", (contest_id,))
+    flash(f"比赛「{row['title']}」及其比赛提交已删除。", "success")
+    return redirect(url_for("admin.contests_dashboard"))
+
+
 @admin_bp.route("/problems/new", methods=["GET", "POST"])
 @admin_required
 def create_problem():
-    """新建题目。"""
+    """新建题目；可选 contest_id 表示从比赛编辑页新建自定义题面。"""
+    contest_id = request.values.get("contest_id", type=int)
     if request.method == "POST":
         problem, cases, errors = _parse_problem_form()
         if not errors:
@@ -462,11 +751,28 @@ def create_problem():
                             ),
                         )
                     set_problem_tags(db, problem_id, problem["tags"], now)
+                    if contest_id:
+                        contest = db.execute(
+                            "SELECT id FROM contests WHERE id = ?", (contest_id,)
+                        ).fetchone()
+                        if contest is not None:
+                            position = db.execute(
+                                "SELECT COALESCE(MAX(position), -1) + 1 AS n "
+                                "FROM contest_problems WHERE contest_id = ?",
+                                (contest_id,),
+                            ).fetchone()["n"]
+                            db.execute(
+                                "INSERT OR IGNORE INTO contest_problems "
+                                "(contest_id, problem_id, position, score) VALUES (?, ?, ?, 0)",
+                                (contest_id, problem_id, position),
+                            )
             except Exception:  # noqa: BLE001
                 current_app.logger.exception("创建题目失败")
                 flash("创建题目失败，请查看服务日志。", "error")
             else:
                 flash(f"题目 #{problem_id} 已创建，共 {len(cases)} 个测试点。", "success")
+                if contest_id:
+                    return redirect(url_for("admin.edit_contest", contest_id=contest_id))
                 return redirect(url_for("admin.dashboard"))
 
         for error in errors:
@@ -476,6 +782,7 @@ def create_problem():
             problem=problem,
             cases=cases or [{"case_no": 1, "input_data": "", "expected_output": ""}],
             mode="new",
+            contest_id=contest_id,
             tag_options=_tag_options(get_db()),
         ), 400
 
@@ -484,6 +791,7 @@ def create_problem():
         problem=_blank_problem(),
         cases=[{"case_no": 1, "input_data": "", "expected_output": ""}],
         mode="new",
+        contest_id=contest_id,
         tag_options=_tag_options(get_db()),
     )
 

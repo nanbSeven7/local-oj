@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}模拟比赛 · Local OJ{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">CONTEST</p>
+    <h1>模拟比赛</h1>
+    <p class="subtitle">ACM 赛制按通过题数和罚时排名；蓝桥杯赛制按题目测试点分数累计。</p>
+  </div>
+</section>
+
+{% if contests %}
+  <div class="contest-grid">
+    {% for contest in contests %}
+      <a class="contest-card" href="{{ url_for('public.contest_detail', contest_id=contest.id) }}">
+        <div class="contest-card-top">
+          <span class="contest-status status-{{ contest.status }}">{{ contest.status_label }}</span>
+          <span class="muted small">{{ contest.format_name }}</span>
+        </div>
+        <h2>{{ contest.title }}</h2>
+        <p>{{ contest.description or "暂无比赛说明。" }}</p>
+        <div class="contest-card-meta">
+          <span>{{ contest.start_at|dt }}</span>
+          <span>{{ contest.duration_minutes }} 分钟</span>
+          <span>{{ contest.problem_count }} 题</span>
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty-state">
+    <h2>还没有模拟比赛</h2>
+    <p>管理员可以创建 ACM 或蓝桥杯赛制的比赛。</p>
+  </div>
+{% endif %}
+{% endblock %}

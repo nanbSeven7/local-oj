@@ -306,9 +306,11 @@ class JudgeEngine:
         try:
             submission = conn.execute(
                 """
-                SELECT s.*, p.time_limit_ms, p.title AS problem_title
+                SELECT s.*, p.time_limit_ms, p.title AS problem_title,
+                       c.format AS contest_format
                   FROM submissions s
                   JOIN problems p ON p.id = s.problem_id
+                  LEFT JOIN contests c ON c.id = s.contest_id
                  WHERE s.id = ?
                 """,
                 (submission_id,),
@@ -331,6 +333,18 @@ class JudgeEngine:
                 """,
                 (submission["problem_id"],),
             ).fetchall()
+
+            case_scores: dict[int, int] = {}
+            if submission["contest_id"]:
+                for row in conn.execute(
+                    """
+                    SELECT case_no, score
+                      FROM contest_case_scores
+                     WHERE contest_id = ? AND problem_id = ?
+                    """,
+                    (submission["contest_id"], submission["problem_id"]),
+                ).fetchall():
+                    case_scores[int(row["case_no"])] = int(row["score"])
 
             total_cases = len(cases)
 
@@ -395,6 +409,7 @@ class JudgeEngine:
                         cases=cases,
                         executable=compile_result["executable"],
                         workdir=workdir,
+                        case_scores=case_scores,
                     )
                 else:
                     self._finish(
@@ -486,15 +501,19 @@ class JudgeEngine:
         cases: list[Any],
         executable: Path,
         workdir: Path,
+        case_scores: dict[int, int] | None = None,
     ) -> None:
-        """逐个运行测试点。遇到第一个非 AC 测试点就停止，这是常见 OJ 的做法。"""
+        """逐个运行测试点。ACM/练习遇到首个失败即停止，蓝桥杯继续跑完以累计分数。"""
         time_limit_ms = int(submission["time_limit_ms"])
         time_limit_seconds = max(0.05, time_limit_ms / 1000.0)
         total_cases = len(cases)
         passed = 0
+        score = 0
         max_time_ms = 0
-        final_status = C.AC
+        is_lanqiao = submission["contest_format"] == "LANQIAO"
+        final_status = None
         final_message = ""
+        case_scores = case_scores or {}
 
         # 动态链接时程序可能需要 MinGW 的 DLL；即使 Windows 下已加 -static，
         # 这里也把编译器 bin 目录加入 PATH，兼容用户自己的编译器配置。
@@ -544,9 +563,16 @@ class JudgeEngine:
 
                 if status == C.AC:
                     passed += 1
+                    score += int(case_scores.get(case_no, 0))
                     continue
 
-                # 第一次失败即停止，保留尚未运行测试点的“未执行”状态。
+                if is_lanqiao:
+                    if final_status is None:
+                        final_status = status
+                        final_message = f"第 {case_no} 个测试点未通过：{message}"
+                    continue
+
+                # ACM/练习：第一次失败即停止，保留尚未运行测试点的“未执行”状态。
                 final_status = status
                 final_message = f"第 {case_no} 个测试点未通过：{message}"
                 break
@@ -564,9 +590,11 @@ class JudgeEngine:
                     actual_output="",
                 )
                 conn.commit()
-                final_status = C.TLE
-                final_message = f"第 {case_no} 个测试点超过时间限制 {time_limit_ms} ms。"
-                break
+                if final_status is None:
+                    final_status = C.TLE
+                    final_message = f"第 {case_no} 个测试点超过时间限制 {time_limit_ms} ms。"
+                if not is_lanqiao:
+                    break
 
             except OSError as exc:
                 self._insert_case_result(
@@ -579,10 +607,14 @@ class JudgeEngine:
                     actual_output="",
                 )
                 conn.commit()
-                final_status = C.RE
-                final_message = f"第 {case_no} 个测试点无法启动：{exc}"
-                break
+                if final_status is None:
+                    final_status = C.RE
+                    final_message = f"第 {case_no} 个测试点无法启动：{exc}"
+                if not is_lanqiao:
+                    break
 
+        if final_status is None:
+            final_status = C.AC
         self._finish(
             conn,
             submission_id,
@@ -590,6 +622,7 @@ class JudgeEngine:
             passed=passed,
             total=total_cases,
             time_ms=max_time_ms or None,
+            score=score,
             message=final_message or ("全部测试点通过" if final_status == C.AC else ""),
         )
 
@@ -646,6 +679,7 @@ class JudgeEngine:
         time_ms: int | None,
         message: str,
         compile_output: str | None = None,
+        score: int = 0,
     ) -> None:
         conn.execute(
             """
@@ -656,6 +690,7 @@ class JudgeEngine:
                    time_ms = ?,
                    message = ?,
                    compile_output = COALESCE(?, compile_output),
+                   score = ?,
                    judged_at = ?
              WHERE id = ?
             """,
@@ -666,6 +701,7 @@ class JudgeEngine:
                 time_ms,
                 message,
                 compile_output,
+                score,
                 now_iso(),
                 submission_id,
             ),

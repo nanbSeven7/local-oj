@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tag_badges with context %}
+{% block title %}{{ contest.title }} · 比赛 · Local OJ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{{ url_for('public.contest_list') }}">模拟比赛</a>
+  <span>/</span>
+  <span>{{ contest.title }}</span>
+</nav>
+
+<section class="page-heading contest-heading">
+  <div>
+    <div class="contest-title-line">
+      <span class="contest-status status-{{ contest.status }}">{{ contest.status_label }}</span>
+      <h1>{{ contest.title }}</h1>
+    </div>
+    <p class="subtitle">{{ contest.description or "暂无比赛说明。" }}</p>
+    <div class="meta-row">
+      <span>{{ contest.format_name }}</span>
+      <span>开始：<strong>{{ contest.start_at|dt }}</strong></span>
+      <span>结束：<strong>{{ contest.end_at|dt }}</strong></span>
+      <span>时长：<strong>{{ contest.duration_minutes }} 分钟</strong></span>
+    </div>
+  </div>
+  <div class="heading-actions">
+    <a class="button button-ghost" href="{{ url_for('public.contest_standings', contest_id=contest.id) }}">查看排行榜</a>
+    {% if is_admin %}
+      <a class="button button-ghost" href="{{ url_for('admin.edit_contest', contest_id=contest.id) }}">编辑比赛</a>
+    {% endif %}
+  </div>
+</section>
+
+<div class="contest-timer" id="contest-timer"
+     data-start="{{ contest.start_at }}" data-end="{{ contest.end_at }}"
+     data-status="{{ contest.status }}">
+  <span class="contest-timer-label">倒计时</span>
+  <strong id="contest-timer-value">--:--:--</strong>
+  <span class="muted small" id="contest-timer-note"></span>
+</div>
+
+{% if contest.status == 'upcoming' %}
+  <div class="notice notice-warning">比赛尚未开始，开始后才能查看题目和提交。</div>
+{% elif contest.status == 'ended' %}
+  <div class="notice">比赛已结束，可以查看题目和排行榜，不能再提交。</div>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-heading">
+    <h2>比赛题目</h2>
+    <span class="muted small">{{ problems|length }} 道题{% if contest.format == 'LANQIAO' %} · 按测试点累计分数{% endif %}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th><th>题目</th><th>标签</th><th>测试点</th>
+          {% if contest.format == 'LANQIAO' %}<th>满分</th>{% endif %}
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for problem in problems %}
+          <tr>
+            <td class="muted">{{ loop.index }}</td>
+            <td>
+              {% if contest.status == 'upcoming' %}
+                <span class="problem-link muted">{{ problem.title }}</span>
+              {% else %}
+                <a class="problem-link"
+                   href="{{ url_for('public.contest_problem', contest_id=contest.id, problem_id=problem.id) }}">
+                  {{ problem.title }}
+                </a>
+              {% endif %}
+            </td>
+            <td>{{ tag_badges(problem.tag_names|tag_list) }}</td>
+            <td>{{ problem.test_count }}</td>
+            {% if contest.format == 'LANQIAO' %}<td>{{ problem.contest_score }}</td>{% endif %}
+            <td class="col-action">
+              {% if contest.status != 'upcoming' %}
+                <a class="button button-small button-ghost"
+                   href="{{ url_for('public.contest_problem', contest_id=contest.id, problem_id=problem.id) }}">去作答</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+  (function () {
+    const timer = document.getElementById('contest-timer');
+    if (!timer) return;
+    const start = new Date(timer.dataset.start).getTime();
+    const end = new Date(timer.dataset.end).getTime();
+    const status = timer.dataset.status;
+    const value = document.getElementById('contest-timer-value');
+    const note = document.getElementById('contest-timer-note');
+
+    function tick() {
+      const now = Date.now();
+      let target = status === 'upcoming' ? start : end;
+      let prefix = status === 'upcoming' ? '距开始 ' : '距结束 ';
+      if (status === 'ended') {
+        value.textContent = '已结束';
+        note.textContent = '';
+        return;
+      }
+      let seconds = Math.max(0, Math.floor((target - now) / 1000));
+      const h = Math.floor(seconds / 3600);
+      seconds %= 3600;
+      const m = Math.floor(seconds / 60);
+      const s = seconds % 60;
+      value.textContent = prefix + String(h).padStart(2, '0') + ':' +
+        String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      if (status === 'upcoming' && now >= start) {
+        value.textContent = '已开始，请刷新页面';
+      }
+      if (status === 'running' && now >= end) {
+        value.textContent = '已结束';
+      }
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+</script>
+{% endblock %}

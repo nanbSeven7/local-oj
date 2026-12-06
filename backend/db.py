@@ -71,7 +71,10 @@ CREATE TABLE IF NOT EXISTS submissions (
     compile_output  TEXT    NOT NULL DEFAULT '',
     created_at      TEXT    NOT NULL,
     judged_at       TEXT,
-    FOREIGN KEY (problem_id) REFERENCES problems(id) ON DELETE CASCADE
+    contest_id      INTEGER,
+    score           INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (problem_id) REFERENCES problems(id) ON DELETE CASCADE,
+    FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_problem
@@ -133,6 +136,44 @@ CREATE TABLE IF NOT EXISTS collection_problems (
 
 CREATE INDEX IF NOT EXISTS idx_collection_problems_collection
     ON collection_problems(collection_id, position, problem_id);
+
+-- 模拟比赛：支持 ACM 与蓝桥杯两种赛制。
+CREATE TABLE IF NOT EXISTS contests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    title           TEXT    NOT NULL,
+    description     TEXT    NOT NULL DEFAULT '',
+    start_at        TEXT    NOT NULL,
+    end_at          TEXT    NOT NULL,
+    duration_minutes INTEGER NOT NULL DEFAULT 120,
+    format          TEXT    NOT NULL DEFAULT 'ACM'
+                            CHECK (format IN ('ACM','LANQIAO')),
+    is_visible      INTEGER NOT NULL DEFAULT 1,
+    created_at      TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contest_problems (
+    contest_id      INTEGER NOT NULL,
+    problem_id      INTEGER NOT NULL,
+    position        INTEGER NOT NULL DEFAULT 0,
+    score           INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (contest_id, problem_id),
+    FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE,
+    FOREIGN KEY (problem_id) REFERENCES problems(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS contest_case_scores (
+    contest_id      INTEGER NOT NULL,
+    problem_id      INTEGER NOT NULL,
+    case_no         INTEGER NOT NULL,
+    score           INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (contest_id, problem_id, case_no),
+    FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE,
+    FOREIGN KEY (problem_id) REFERENCES problems(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_contest_problems
+    ON contest_problems(contest_id, position);
 """
 
 
@@ -172,6 +213,20 @@ def init_db(db_path: str | Path) -> None:
     conn = connect_db(db_path)
     try:
         conn.executescript(SCHEMA)
+        columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(submissions)").fetchall()
+        }
+        if "contest_id" not in columns:
+            conn.execute("ALTER TABLE submissions ADD COLUMN contest_id INTEGER")
+        if "score" not in columns:
+            conn.execute(
+                "ALTER TABLE submissions ADD COLUMN score INTEGER NOT NULL DEFAULT 0"
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_submissions_contest "
+            "ON submissions(contest_id, id DESC)"
+        )
         conn.commit()
     finally:
         conn.close()

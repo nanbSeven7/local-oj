@@ -13,6 +13,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, jsonify, request
 
 from . import constants as C
+from .contests import contest_status
 from .db import get_db
 
 api_bp = Blueprint("api", __name__)
@@ -129,6 +130,10 @@ def create_submission():
         problem_id = int(payload.get("problem_id", 0))
     except (TypeError, ValueError):
         return _error("problem_id 必须是整数")
+    try:
+        contest_id = int(payload.get("contest_id") or 0)
+    except (TypeError, ValueError):
+        return _error("contest_id 必须是整数")
 
     username = str(payload.get("username") or "").strip()
     username = _CONTROL_CHARS.sub("", username)[:MAX_USERNAME_LENGTH] or "匿名"
@@ -152,6 +157,22 @@ def create_submission():
     if not problem["is_visible"]:
         return _error("题目不存在", 404)
 
+    contest = None
+    if contest_id:
+        contest = db.execute(
+            "SELECT * FROM contests WHERE id = ? AND is_visible = 1", (contest_id,)
+        ).fetchone()
+        if contest is None:
+            return _error("比赛不存在", 404)
+        if contest_status(contest) != "running":
+            return _error("比赛不在进行中，不能提交")
+        member = db.execute(
+            "SELECT 1 FROM contest_problems WHERE contest_id = ? AND problem_id = ?",
+            (contest_id, problem_id),
+        ).fetchone()
+        if member is None:
+            return _error("这道题不在该比赛中")
+
     test_count = db.execute(
         "SELECT COUNT(*) AS n FROM test_cases WHERE problem_id = ?", (problem_id,)
     ).fetchone()["n"]
@@ -161,10 +182,11 @@ def create_submission():
     cursor = db.execute(
         """
         INSERT INTO submissions
-            (problem_id, username, language, source_code, status, total_cases, created_at)
-        VALUES (?, ?, 'C++', ?, 'PENDING', ?, ?)
+            (problem_id, username, language, source_code, status, total_cases,
+             contest_id, created_at)
+        VALUES (?, ?, 'C++', ?, 'PENDING', ?, ?, ?)
         """,
-        (problem_id, username, source_code, test_count, _now_iso()),
+        (problem_id, username, source_code, test_count, contest_id or None, _now_iso()),
     )
     submission_id = int(cursor.lastrowid)
     db.commit()
@@ -183,6 +205,7 @@ def create_submission():
     response = jsonify(
         {
             "id": submission_id,
+            "contest_id": contest_id or None,
             "status": C.PENDING,
             "status_label": C.STATUS_LABELS[C.PENDING],
             "url": f"/submission/{submission_id}",
@@ -206,7 +229,8 @@ def get_submission(submission_id: int):
         """
         SELECT s.id, s.problem_id, s.username, s.status, s.passed_cases,
                s.total_cases, s.time_ms, s.message, s.compile_output,
-               s.created_at, s.judged_at, p.title AS problem_title
+               s.created_at, s.judged_at, s.contest_id, s.score,
+               p.title AS problem_title
           FROM submissions s
           JOIN problems p ON p.id = s.problem_id
          WHERE s.id = ? AND p.is_visible = 1
@@ -231,6 +255,8 @@ def get_submission(submission_id: int):
             "id": submission["id"],
             "problem_id": submission["problem_id"],
             "problem_title": submission["problem_title"],
+            "contest_id": submission["contest_id"],
+            "score": submission["score"],
             "username": submission["username"],
             "status": submission["status"],
             "status_label": C.STATUS_LABELS.get(

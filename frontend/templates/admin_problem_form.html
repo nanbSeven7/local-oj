@@ -17,6 +17,9 @@
 </section>
 
 <form method="post" class="admin-form">
+  {% if contest_id %}
+    <input type="hidden" name="contest_id" value="{{ contest_id }}">
+  {% endif %}
   <section class="panel">
     <h2>基本信息</h2>
     <div class="form-grid">
@@ -84,11 +87,23 @@
       </div>
 
       <div class="form-row checkbox-row">
-        <label class="checkbox-label">
-          <input type="checkbox" name="is_visible" value="1"
-                 {% if problem.is_visible %}checked{% endif %}>
-          在用户端显示这道题
-        </label>
+        {% if contest_id %}
+          <label class="checkbox-label">
+            <input type="checkbox" name="is_visible" value="1"
+                   {% if problem.is_visible %}checked{% endif %}>
+            加入平台题库（首页题目列表）
+          </label>
+          <p class="muted small form-help">
+            取消勾选后，这道题只在本场比赛中可见，不会出现在首页题库、搜索和普通进度中；
+            之后仍可在后台题目管理中重新设为可见。
+          </p>
+        {% else %}
+          <label class="checkbox-label">
+            <input type="checkbox" name="is_visible" value="1"
+                   {% if problem.is_visible %}checked{% endif %}>
+            在用户端显示这道题
+          </label>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -140,7 +155,8 @@
 
   <div class="sticky-actions">
     <button type="submit" class="button">保存题目</button>
-    <a class="button button-ghost" href="{{ url_for('admin.dashboard') }}">取消</a>
+    <a class="button button-ghost"
+       href="{% if contest_id %}{{ url_for('admin.edit_contest', contest_id=contest_id) }}{% else %}{{ url_for('admin.dashboard') }}{% endif %}">取消</a>
     {% if mode == "edit" %}
       <a class="text-link danger-link" href="{{ url_for('public.problem_detail', problem_id=problem.id) }}"
          target="_blank" rel="noopener">在新标签页查看题目</a>

@@ -21,6 +21,7 @@
       <nav class="nav">
         <a href="{{ url_for('public.index') }}">题目</a>
         <a href="{{ url_for('public.collection_list') }}">合集</a>
+        <a href="{{ url_for('public.contest_list') }}">比赛</a>
         <a href="{{ url_for('public.submission_list') }}">提交记录</a>
         {% if is_admin %}
           <a href="{{ url_for('admin.dashboard') }}">管理后台</a>

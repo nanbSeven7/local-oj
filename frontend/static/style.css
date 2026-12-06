@@ -314,6 +314,89 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .collection-problem-id { flex: none; color: var(--muted); font-size: 12px; }
 .collection-problem-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 模拟比赛 */
+.contest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.contest-card {
+  display: block;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.contest-card:hover { border-color: #93c5fd; transform: translateY(-1px); }
+.contest-card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.contest-card h2 { margin: 10px 0 6px; font-size: 20px; }
+.contest-card p { color: var(--muted); min-height: 42px; }
+.contest-card-meta { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.contest-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.contest-status.status-upcoming { background: #f1f5f9; color: #64748b; }
+.contest-status.status-running { background: #dcfce7; color: #15803d; }
+.contest-status.status-ended { background: #f3f4f6; color: #6b7280; }
+.contest-title-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.contest-timer {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+}
+.contest-timer-label { color: #1d4ed8; font-size: 13px; font-weight: 600; }
+.contest-timer strong { color: #1e3a8a; font-size: 22px; font-variant-numeric: tabular-nums; }
+.contest-problem-picker {
+  max-height: 460px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfdff;
+}
+.contest-problem-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.contest-problem-option:hover { background: #eff6ff; }
+.contest-problem-option input { flex: none; }
+.contest-score-config {
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfdff;
+}
+.contest-score-config-head { font-weight: 600; margin-bottom: 10px; }
+.contest-score-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.contest-score-grid label { font-size: 12px; color: var(--muted); }
+.contest-score-grid input { width: 100%; margin-top: 4px; }
+.standings-table td:nth-child(1) { color: var(--primary); }
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -650,6 +733,28 @@ body.editor-expanded { overflow: hidden; }
   .editor-shell.is-expanded .cm-s-localoj.CodeMirror { font-size: 13px; }
 }
 
+.oj-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 6, 23, .55);
+  backdrop-filter: blur(2px);
+}
+.oj-confirm-dialog {
+  width: min(460px, 100%);
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .35);
+}
+.oj-confirm-dialog p { margin: 0 0 18px; line-height: 1.65; }
+.oj-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
 .judge-result {
   margin-top: 18px;
   border: 1px solid var(--line);
@@ -903,6 +1008,8 @@ body.editor-expanded { overflow: hidden; }
   .collection-grid { grid-template-columns: 1fr; }
   .collection-problem-picker { grid-template-columns: 1fr; }
   .collection-more { margin-left: 0; }
+  .contest-grid { grid-template-columns: 1fr; }
+  .contest-problem-picker { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
