@@ -39,14 +39,22 @@
                 </a>
               </td>
               <td>{{ 'ACM' if contest.format == 'ACM' else '蓝桥杯' }}</td>
-              <td class="muted small">{{ contest.start_at|dt }}</td>
+              <td class="muted small">
+                {% if contest.is_tbd %}
+                  <span class="badge badge-tbd">时间待定</span>
+                {% else %}
+                  {{ contest.start_at|dt }}
+                {% endif %}
+              </td>
               <td>{{ contest.duration_minutes }} 分钟</td>
               <td>{{ contest.problem_count }}</td>
               <td>{{ contest.submission_count }}</td>
               <td>{% if contest.is_visible %}<span class="badge badge-visible">显示</span>{% else %}<span class="badge badge-hidden">隐藏</span>{% endif %}</td>
               <td class="col-action action-group">
                 <a class="button button-small button-ghost"
-                   href="{{ url_for('admin.edit_contest', contest_id=contest.id) }}">编辑</a>
+                   href="{{ url_for('admin.edit_contest', contest_id=contest.id) }}">
+                  {% if contest.is_tbd %}安排时间{% else %}编辑{% endif %}
+                </a>
                 <form method="post" class="inline-form"
                       action="{{ url_for('admin.delete_contest', contest_id=contest.id) }}"
                       data-confirm="确定删除比赛「{{ contest.title }}」？该比赛的提交也会删除。">

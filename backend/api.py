@@ -13,6 +13,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, jsonify, request
 
 from . import constants as C
+from .auth import is_admin
 from .contests import contest_status
 from .db import get_db
 
@@ -86,6 +87,10 @@ def debug_run():
         problem_id = int(payload.get("problem_id", 0))
     except (TypeError, ValueError):
         return _error("problem_id 必须是整数")
+    try:
+        contest_id = int(payload.get("contest_id") or 0)
+    except (TypeError, ValueError):
+        return _error("contest_id 必须是整数")
 
     source_code = str(payload.get("source_code") or "")
     input_data = str(payload.get("input") or "")
@@ -106,7 +111,25 @@ def debug_run():
         "SELECT id, title, time_limit_ms, is_visible FROM problems WHERE id = ?",
         (problem_id,),
     ).fetchone()
-    if problem is None or not problem["is_visible"]:
+    if problem is None:
+        return _error("题目不存在", 404)
+
+    contest = None
+    if contest_id:
+        contest = db.execute(
+            "SELECT * FROM contests WHERE id = ? AND is_visible = 1", (contest_id,)
+        ).fetchone()
+        if contest is None:
+            return _error("比赛不存在", 404)
+        if contest_status(contest) != "running":
+            return _error("比赛不在进行中，不能调试")
+        member = db.execute(
+            "SELECT 1 FROM contest_problems WHERE contest_id = ? AND problem_id = ?",
+            (contest_id, problem_id),
+        ).fetchone()
+        if member is None:
+            return _error("这道题不在该比赛中")
+    if not problem["is_visible"] and contest is None:
         return _error("题目不存在", 404)
 
     result = current_app.extensions["judge"].debug(
@@ -154,8 +177,6 @@ def create_submission():
     ).fetchone()
     if problem is None:
         return _error("题目不存在", 404)
-    if not problem["is_visible"]:
-        return _error("题目不存在", 404)
 
     contest = None
     if contest_id:
@@ -172,6 +193,8 @@ def create_submission():
         ).fetchone()
         if member is None:
             return _error("这道题不在该比赛中")
+    if not problem["is_visible"] and contest is None:
+        return _error("题目不存在", 404)
 
     test_count = db.execute(
         "SELECT COUNT(*) AS n FROM test_cases WHERE problem_id = ?", (problem_id,)
@@ -233,12 +256,31 @@ def get_submission(submission_id: int):
                p.title AS problem_title
           FROM submissions s
           JOIN problems p ON p.id = s.problem_id
-         WHERE s.id = ? AND p.is_visible = 1
+          LEFT JOIN contests c ON c.id = s.contest_id
+         WHERE s.id = ?
+           AND (p.is_visible = 1
+                OR (s.contest_id IS NOT NULL AND c.is_visible = 1))
         """,
         (submission_id,),
     ).fetchone()
     if submission is None:
         return _error("提交不存在", 404)
+
+    contest = None
+    if submission["contest_id"]:
+        contest = db.execute(
+            "SELECT * FROM contests WHERE id = ?", (submission["contest_id"],)
+        ).fetchone()
+
+    hide_during_contest = False
+    acm_hide_cases = False
+    if contest is not None and not is_admin():
+        status = contest_status(contest)
+        if status == "running":
+            if contest["format"] == "LANQIAO":
+                hide_during_contest = True
+            elif contest["format"] == "ACM":
+                acm_hide_cases = True
 
     cases = db.execute(
         """
@@ -250,13 +292,37 @@ def get_submission(submission_id: int):
         (submission_id,),
     ).fetchall()
 
+    if hide_during_contest:
+        return jsonify(
+            {
+                "id": submission["id"],
+                "problem_id": submission["problem_id"],
+                "problem_title": submission["problem_title"],
+                "contest_id": submission["contest_id"],
+                "score": None,
+                "username": submission["username"],
+                "status": "PENDING",
+                "status_label": "比赛中（结果暂不公开）",
+                "passed_cases": 0,
+                "total_cases": submission["total_cases"],
+                "time_ms": None,
+                "message": "蓝桥杯比赛进行中，比赛结束后统一公布判题结果和分数。",
+                "compile_output": "",
+                "created_at": submission["created_at"],
+                "judged_at": None,
+                "finished": True,
+                "hidden_result": True,
+                "cases": [],
+            }
+        )
+
     response = jsonify(
         {
             "id": submission["id"],
             "problem_id": submission["problem_id"],
             "problem_title": submission["problem_title"],
             "contest_id": submission["contest_id"],
-            "score": submission["score"],
+            "score": submission["score"] if not acm_hide_cases else None,
             "username": submission["username"],
             "status": submission["status"],
             "status_label": C.STATUS_LABELS.get(
@@ -265,12 +331,15 @@ def get_submission(submission_id: int):
             "passed_cases": submission["passed_cases"],
             "total_cases": submission["total_cases"],
             "time_ms": submission["time_ms"],
-            "message": submission["message"],
-            "compile_output": submission["compile_output"],
+            "message": (
+                "判题完成，比赛进行中不显示测试点明细。"
+                if acm_hide_cases else submission["message"]
+            ),
+            "compile_output": "" if acm_hide_cases else submission["compile_output"],
             "created_at": submission["created_at"],
             "judged_at": submission["judged_at"],
             "finished": submission["status"] in C.FINAL_STATUSES,
-            "cases": [
+            "cases": [] if acm_hide_cases else [
                 {
                     "case_no": row["case_no"],
                     "status": row["status"],

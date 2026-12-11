@@ -41,8 +41,20 @@ desktop.ini
 # 导入脚本里硬编码了题目原文与测试数据
 tools/import_*.py
 tools/inspect_2024_docx.py
+# 题面扩写/审题脚本同样包含题目原文
+tools/enrich_statements.py
+tools/audit_problems.py
+tools/check_csp_mock.py
 # 标准答案，连题一起公开等于泄题
 tools/reference_solutions/
+# 出题用的参考解、暴力、对拍与测题脚本
+tools/data_defense/
+# CSP 模拟赛的参考解与数据生成脚本（含题面与答案）
+tools/csp_mock/
+# 一次性维护脚本（含本地绝对路径与题库标题）
+tools/renumber_problem_65_to_59.py
+tools/create_greedy_collection.py
+tools/create_string_collection.py
 
 # ===== 临时文件 =====
 *.tmp

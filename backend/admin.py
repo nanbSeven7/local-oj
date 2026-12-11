@@ -15,7 +15,13 @@ import re
 import sqlite3
 from datetime import datetime, timedelta
 
-from .contests import end_from_start, normalize_datetime, parse_datetime
+from .contests import (
+    contest_status,
+    contest_status_label,
+    end_from_start,
+    normalize_datetime,
+    parse_datetime,
+)
 
 from flask import (
     Blueprint,
@@ -428,11 +434,14 @@ def _contest_options(db):
 def _parse_contest_form(db):
     title = _text(request.form.get("title"), MAX_TITLE_LENGTH)
     description = _text(request.form.get("description"), MAX_TEXT_LENGTH)
+    is_tbd = 1 if request.form.get("is_tbd") else 0
     start_raw = (request.form.get("start_at") or "").strip()
-    try:
-        start = parse_datetime(start_raw)
-    except ValueError:
-        start = None
+    start = None
+    if not is_tbd and start_raw:
+        try:
+            start = parse_datetime(start_raw)
+        except ValueError:
+            start = None
     try:
         duration = int(request.form.get("duration_minutes", "120"))
     except ValueError:
@@ -471,8 +480,8 @@ def _parse_contest_form(db):
     errors = []
     if not title:
         errors.append("比赛名称不能为空。")
-    if start is None:
-        errors.append("开始时间格式不正确。")
+    if not is_tbd and start is None:
+        errors.append("请填写开始时间，或勾选“时间待定，稍后安排”。")
     if not (1 <= duration <= 7 * 24 * 60):
         errors.append("比赛时长必须在 1 到 10080 分钟之间。")
     return {
@@ -483,6 +492,7 @@ def _parse_contest_form(db):
         "duration_minutes": duration,
         "format": fmt,
         "is_visible": is_visible,
+        "is_tbd": is_tbd,
         "problem_ids": problem_ids,
         "case_scores": case_scores,
         "problem_scores": problem_scores,
@@ -504,15 +514,27 @@ def _contest_form_context(contest, problem_ids, case_scores, mode: str):
 @admin_required
 def contests_dashboard():
     db = get_db()
-    contests = db.execute(
+    rows = db.execute(
         """
         SELECT c.*,
                (SELECT COUNT(*) FROM contest_problems cp WHERE cp.contest_id = c.id) AS problem_count,
                (SELECT COUNT(*) FROM submissions s WHERE s.contest_id = c.id) AS submission_count
           FROM contests c
-         ORDER BY c.start_at DESC, c.id DESC
         """
     ).fetchall()
+    contests = []
+    for row in rows:
+        item = dict(row)
+        item["status"] = contest_status(item)
+        item["status_label"] = contest_status_label(item["status"])
+        item["is_tbd"] = 1 if item["status"] == "tbd" else 0
+        contests.append(item)
+    # 待定的排最前（提醒管理员尽快排期），其余按开始时间倒序。
+    contests = [c for c in contests if c["is_tbd"]] + sorted(
+        [c for c in contests if not c["is_tbd"]],
+        key=lambda c: c.get("start_at") or "",
+        reverse=True,
+    )
     return render_template("admin_contests.html", contests=contests)
 
 
@@ -529,6 +551,7 @@ def create_contest():
         "duration_minutes": 120,
         "format": "ACM",
         "is_visible": 1,
+        "is_tbd": 0,
     }
     selected_ids: list[int] = []
     case_scores: dict[str, int] = {}
@@ -543,25 +566,32 @@ def create_contest():
             "duration_minutes": data["duration_minutes"],
             "format": data["format"],
             "is_visible": data["is_visible"],
+            "is_tbd": data["is_tbd"],
         }
         selected_ids = data["problem_ids"]
         case_scores = data["case_scores"]
         if not errors:
             now = _now_iso()
+            start_text = (
+                data["start_at"].isoformat(timespec="seconds") if data["start_at"] else ""
+            )
+            end_text = (
+                data["end_at"].isoformat(timespec="seconds") if data["end_at"] else ""
+            )
             try:
                 with db:
                     cur = db.execute(
                         """
                         INSERT INTO contests
                             (title, description, start_at, end_at, duration_minutes,
-                             format, is_visible, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             format, is_visible, is_tbd, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             data["title"], data["description"],
-                            data["start_at"].isoformat(timespec="seconds"),
-                            data["end_at"].isoformat(timespec="seconds"),
+                            start_text, end_text,
                             data["duration_minutes"], data["format"], data["is_visible"],
+                            data["is_tbd"],
                             now, now,
                         ),
                     )
@@ -622,9 +652,11 @@ def edit_contest(contest_id: int):
             (contest_id,),
         ).fetchall()
     }
-    start = parse_datetime(existing["start_at"])
+    start = None
+    if (existing["start_at"] or "").strip():
+        start = parse_datetime(existing["start_at"])
     contest = dict(existing)
-    contest["start_at_input"] = start.strftime("%Y-%m-%dT%H:%M")
+    contest["start_at_input"] = start.strftime("%Y-%m-%dT%H:%M") if start else ""
 
     if request.method == "POST":
         data, errors = _parse_contest_form(db)
@@ -637,25 +669,32 @@ def edit_contest(contest_id: int):
             "duration_minutes": data["duration_minutes"],
             "format": data["format"],
             "is_visible": data["is_visible"],
+            "is_tbd": data["is_tbd"],
         }
         selected_ids = data["problem_ids"]
         case_scores = data["case_scores"]
         if not errors:
             now = _now_iso()
+            start_text = (
+                data["start_at"].isoformat(timespec="seconds") if data["start_at"] else ""
+            )
+            end_text = (
+                data["end_at"].isoformat(timespec="seconds") if data["end_at"] else ""
+            )
             try:
                 with db:
                     db.execute(
                         """
                         UPDATE contests
                            SET title=?, description=?, start_at=?, end_at=?,
-                               duration_minutes=?, format=?, is_visible=?, updated_at=?
+                               duration_minutes=?, format=?, is_visible=?, is_tbd=?, updated_at=?
                          WHERE id=?
                         """,
                         (
                             data["title"], data["description"],
-                            data["start_at"].isoformat(timespec="seconds"),
-                            data["end_at"].isoformat(timespec="seconds"),
+                            start_text, end_text,
                             data["duration_minutes"], data["format"], data["is_visible"],
+                            data["is_tbd"],
                             now, contest_id,
                         ),
                     )

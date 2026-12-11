@@ -22,7 +22,13 @@
 </section>
 
 <section class="panel">
-  {% if standings %}
+  {% if contest.status == 'tbd' %}
+  <div class="notice notice-warning">
+    这场比赛的时间还没确定，安排时间并开赛后才会产生排行榜。
+  </div>
+{% elif contest.results_hidden %}
+    <div class="notice notice-info">蓝桥杯比赛进行中，排行榜和分数将在比赛结束后公布。</div>
+  {% elif standings %}
     <div class="table-wrap">
       <table class="data-table standings-table">
         <thead>
@@ -61,9 +67,11 @@
   {% endif %}
 </section>
 
-{% if contest.format == 'ACM' %}
-  <p class="muted small">ACM 罚时 = 首次通过时间（分钟）+ 20 × 首次通过前的错误提交次数。</p>
-{% else %}
-  <p class="muted small">蓝桥杯总分取每道题所有提交中的最高得分，按总分降序排名。</p>
+{% if not contest.results_hidden %}
+  {% if contest.format == 'ACM' %}
+    <p class="muted small">ACM 罚时 = 首次通过时间（分钟）+ 20 × 首次通过前的错误提交次数。</p>
+  {% else %}
+    <p class="muted small">蓝桥杯总分取每道题所有提交中的最高得分，按总分降序排名。</p>
+  {% endif %}
 {% endif %}
 {% endblock %}

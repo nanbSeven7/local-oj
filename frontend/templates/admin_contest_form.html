@@ -30,12 +30,23 @@
         <textarea id="description" name="description" rows="4"
                   placeholder="比赛规则、注意事项……">{{ contest.description }}</textarea>
       </div>
-      <div class="form-row">
+      <div class="form-row span-2 schedule-row">
+        <label class="checkbox-label">
+          <input type="checkbox" name="is_tbd" value="1" id="is_tbd"
+                 {% if contest.is_tbd %}checked{% endif %}>
+          时间待定（题目先准备好，等有空时再安排比赛时间）
+        </label>
+        <p class="muted small">
+          勾选后比赛会以“时间待定”状态出现在比赛列表里，题目、赛制、分数都会保存好；
+          等你确定时间，回到这里取消勾选并填写开始时间即可开赛。
+        </p>
+      </div>
+      <div class="form-row" id="start-at-row">
         <label for="start_at">开始时间 <span class="required">*</span></label>
-        <input id="start_at" name="start_at" type="datetime-local" required
+        <input id="start_at" name="start_at" type="datetime-local"
                value="{{ contest.start_at_input }}">
       </div>
-      <div class="form-row">
+      <div class="form-row" id="duration-row">
         <label for="duration_minutes">比赛时长（分钟） <span class="required">*</span></label>
         <input id="duration_minutes" name="duration_minutes" type="number" min="1" max="10080"
                required value="{{ contest.duration_minutes }}">
@@ -119,6 +130,29 @@
     const scorePanel = document.getElementById('lanqiao-score-panel');
     const existing = {{ case_scores|tojson }};
     const built = new Set();
+
+    // 时间待定：勾选后禁用开始时间输入，避免“待定但填了时间”的矛盾状态。
+    const tbd = document.getElementById('is_tbd');
+    const startRow = document.getElementById('start-at-row');
+    const startInput = document.getElementById('start_at');
+    function refreshSchedule() {
+      const pending = tbd.checked;
+      startInput.disabled = pending;
+      startRow.classList.toggle('is-disabled', pending);
+      const hint = startRow.querySelector('.tbd-hint');
+      if (pending && !hint) {
+        const p = document.createElement('p');
+        p.className = 'muted small tbd-hint';
+        p.textContent = '当前为“时间待定”，取消勾选后才能填写开始时间。';
+        startRow.appendChild(p);
+      } else if (!pending && hint) {
+        hint.remove();
+      }
+    }
+    if (tbd) {
+      tbd.addEventListener('change', refreshSchedule);
+      refreshSchedule();
+    }
 
     function buildConfig(check) {
       const pid = check.dataset.problemId;

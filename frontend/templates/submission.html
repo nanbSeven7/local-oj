@@ -27,15 +27,20 @@
     </div>
   </div>
   <div class="result-summary">
-    {{ status_badge(submission.status) }}
-    <div class="muted small">
-      {{ submission.passed_cases }}/{{ submission.total_cases }} 测试点通过
-      {% if submission.time_ms is not none %} · 最大用时 {{ submission.time_ms }} ms{% endif %}
-    </div>
+    {% if hide_contest_result %}
+      <span class="badge badge-hidden">结果赛后公布</span>
+      <div class="muted small">蓝桥杯比赛进行中，暂不显示判题结果和分数。</div>
+    {% else %}
+      {{ status_badge(submission.status) }}
+      <div class="muted small">
+        {{ submission.passed_cases }}/{{ submission.total_cases }} 测试点通过
+        {% if submission.time_ms is not none %} · 最大用时 {{ submission.time_ms }} ms{% endif %}
+      </div>
+    {% endif %}
   </div>
 </section>
 
-{% if submission.message %}
+{% if submission.message and not hide_contest_result and not hide_case_results %}
   <div class="notice {% if submission.status == 'AC' %}notice-success{% elif submission.status in ['WA','CE','TLE','RE'] %}notice-warning{% else %}notice-info{% endif %}">
     {{ submission.message }}
   </div>
@@ -48,7 +53,11 @@
         <h2>测试点结果</h2>
         <span class="muted small">遇到第一个未通过测试点即停止</span>
       </div>
-      {% if cases %}
+      {% if hide_contest_result %}
+        <div class="notice notice-info">蓝桥杯比赛进行中，比赛结束后统一公布判题结果和分数。</div>
+      {% elif hide_case_results %}
+        <div class="notice notice-info">ACM 比赛进行中，只显示整体判题结果，不显示测试点明细。</div>
+      {% elif cases %}
         <div class="table-wrap">
           <table class="data-table compact">
             <thead>
@@ -94,7 +103,7 @@
       {% endif %}
     </section>
 
-    {% if submission.compile_output %}
+    {% if submission.compile_output and not hide_contest_result and not hide_case_results %}
       <section class="panel">
         <h2>编译器输出</h2>
         <pre class="output-box compile-output">{{ submission.compile_output }}</pre>
@@ -124,12 +133,18 @@
 
     <div class="panel side-panel">
       <h3>判题信息</h3>
-      <dl class="kv-list">
-        <dt>状态</dt><dd>{{ status_badge(submission.status) }}</dd>
-        <dt>通过</dt><dd>{{ submission.passed_cases }}/{{ submission.total_cases }}</dd>
-        <dt>最大用时</dt><dd>{% if submission.time_ms is not none %}{{ submission.time_ms }} ms{% else %}—{% endif %}</dd>
-        <dt>时间限制</dt><dd>{{ submission.problem_time_limit_ms }} ms / 点</dd>
-      </dl>
+      {% if hide_contest_result %}
+        <p class="muted small">蓝桥杯比赛进行中，结果和分数将在比赛结束后公布。</p>
+      {% else %}
+        <dl class="kv-list">
+          <dt>状态</dt><dd>{{ status_badge(submission.status) }}</dd>
+          {% if not hide_case_results %}
+            <dt>通过</dt><dd>{{ submission.passed_cases }}/{{ submission.total_cases }}</dd>
+            <dt>最大用时</dt><dd>{% if submission.time_ms is not none %}{{ submission.time_ms }} ms{% else %}—{% endif %}</dd>
+          {% endif %}
+          <dt>时间限制</dt><dd>{{ submission.problem_time_limit_ms }} ms / 点</dd>
+        </dl>
+      {% endif %}
     </div>
   </aside>
 </div>

@@ -345,6 +345,7 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .contest-status.status-upcoming { background: #f1f5f9; color: #64748b; }
 .contest-status.status-running { background: #dcfce7; color: #15803d; }
 .contest-status.status-ended { background: #f3f4f6; color: #6b7280; }
+.contest-status.status-tbd { background: #fef3c7; color: #b45309; }
 .contest-title-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .contest-timer {
   display: flex;
@@ -358,6 +359,15 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 }
 .contest-timer-label { color: #1d4ed8; font-size: 13px; font-weight: 600; }
 .contest-timer strong { color: #1e3a8a; font-size: 22px; font-variant-numeric: tabular-nums; }
+/* 时间待定：倒计时条换成中性色，强调这是“还没排期”的状态 */
+.contest-timer[data-status="tbd"] {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+.contest-timer[data-status="tbd"] .contest-timer-label { color: #b45309; }
+.contest-timer[data-status="tbd"] strong { color: #92400e; font-size: 20px; }
+.schedule-row { border: 1px dashed #cbd5e1; border-radius: 10px; padding: 12px 14px; }
+.form-row.is-disabled input { background: #f8fafc; color: #94a3b8; cursor: not-allowed; }
 .contest-problem-picker {
   max-height: 460px;
   overflow: auto;
@@ -888,6 +898,7 @@ body.editor-expanded { overflow: hidden; }
 }
 .badge-visible { background: var(--green-soft); color: var(--green); }
 .badge-hidden { background: var(--gray-soft); color: #4b5563; }
+.badge-tbd { background: #fef3c7; color: #b45309; }
 .status-ac { background: var(--green-soft); color: var(--green); }
 .status-wa { background: var(--red-soft); color: var(--red); }
 .status-ce { background: var(--purple-soft); color: var(--purple); }

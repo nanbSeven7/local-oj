@@ -18,9 +18,14 @@
     <p class="subtitle">{{ contest.description or "暂无比赛说明。" }}</p>
     <div class="meta-row">
       <span>{{ contest.format_name }}</span>
-      <span>开始：<strong>{{ contest.start_at|dt }}</strong></span>
-      <span>结束：<strong>{{ contest.end_at|dt }}</strong></span>
-      <span>时长：<strong>{{ contest.duration_minutes }} 分钟</strong></span>
+      {% if contest.status == 'tbd' %}
+        <span>开始：<strong>时间待定</strong></span>
+        <span>时长：<strong>{{ contest.duration_minutes }} 分钟</strong></span>
+      {% else %}
+        <span>开始：<strong>{{ contest.start_at|dt }}</strong></span>
+        <span>结束：<strong>{{ contest.end_at|dt }}</strong></span>
+        <span>时长：<strong>{{ contest.duration_minutes }} 分钟</strong></span>
+      {% endif %}
     </div>
   </div>
   <div class="heading-actions">
@@ -39,10 +44,19 @@
   <span class="muted small" id="contest-timer-note"></span>
 </div>
 
-{% if contest.status == 'upcoming' %}
+{% if contest.status == 'tbd' %}
+  <div class="notice notice-warning">
+    这场比赛的时间还没确定：题目已经准备好了，等管理员安排具体时间后即可开始作答。
+  </div>
+{% elif contest.status == 'upcoming' %}
   <div class="notice notice-warning">比赛尚未开始，开始后才能查看题目和提交。</div>
 {% elif contest.status == 'ended' %}
   <div class="notice">比赛已结束，可以查看题目和排行榜，不能再提交。</div>
+{% endif %}
+{% if contest.results_hidden %}
+  <div class="notice notice-info">
+    比赛进行中：ACM 赛制只显示整体状态，蓝桥杯不展示判题结果和分数；比赛结束后统一公布。
+  </div>
 {% endif %}
 
 <section class="panel">
@@ -54,7 +68,7 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th>#</th><th>题目</th><th>标签</th><th>测试点</th>
+          <th>#</th><th>题目</th><th>测试点</th>
           {% if contest.format == 'LANQIAO' %}<th>满分</th>{% endif %}
           <th></th>
         </tr>
@@ -64,20 +78,19 @@
           <tr>
             <td class="muted">{{ loop.index }}</td>
             <td>
-              {% if contest.status == 'upcoming' %}
-                <span class="problem-link muted">{{ problem.title }}</span>
-              {% else %}
+              {% if contest.accessible or is_admin %}
                 <a class="problem-link"
                    href="{{ url_for('public.contest_problem', contest_id=contest.id, problem_id=problem.id) }}">
                   {{ problem.title }}
                 </a>
+              {% else %}
+                <span class="problem-link muted">{{ problem.title }}</span>
               {% endif %}
             </td>
-            <td>{{ tag_badges(problem.tag_names|tag_list) }}</td>
             <td>{{ problem.test_count }}</td>
             {% if contest.format == 'LANQIAO' %}<td>{{ problem.contest_score }}</td>{% endif %}
             <td class="col-action">
-              {% if contest.status != 'upcoming' %}
+              {% if contest.accessible or is_admin %}
                 <a class="button button-small button-ghost"
                    href="{{ url_for('public.contest_problem', contest_id=contest.id, problem_id=problem.id) }}">去作答</a>
               {% endif %}
@@ -98,6 +111,12 @@
     const status = timer.dataset.status;
     const value = document.getElementById('contest-timer-value');
     const note = document.getElementById('contest-timer-note');
+
+    if (status === 'tbd') {
+      value.textContent = '时间待定';
+      note.textContent = '管理员安排好时间后会在这里显示倒计时';
+      return;
+    }
 
     function tick() {
       const now = Date.now();

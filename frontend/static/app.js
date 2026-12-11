@@ -114,7 +114,9 @@
       const header = make("div", "result-header");
       const statusBox = make("div", "result-status");
       statusBox.appendChild(statusBadge(data.status, data.status_label));
-      statusBox.appendChild(make("h3", "", data.finished ? "判题完成" : "判题进行中"));
+      statusBox.appendChild(
+        make("h3", "", data.hidden_result ? "结果暂不公开" : (data.finished ? "判题完成" : "判题进行中"))
+      );
 
       const meta = make("div", "result-meta");
       meta.textContent =
@@ -345,6 +347,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             problem_id: problemId,
+            contest_id: contestId || undefined,
             source_code: source,
             input: debugInput.value,
           }),

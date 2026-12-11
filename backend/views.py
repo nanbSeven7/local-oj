@@ -10,6 +10,7 @@ from .contests import (
     contest_status,
     contest_status_label,
     format_name,
+    now_local,
     parse_datetime,
 )
 from .db import get_db
@@ -206,7 +207,11 @@ def collection_detail(collection_id: int):
 
 @public_bp.get("/contests")
 def contest_list():
-    """公开比赛列表。"""
+    """公开比赛列表。
+
+    排序：进行中的比赛排最前，其次是未开始的（按开始时间升序），
+    然后是“时间待定”的比赛，最后是已结束的（按结束时间倒序）。
+    """
     db = get_db()
     rows = db.execute(
         """
@@ -215,7 +220,6 @@ def contest_list():
                (SELECT COUNT(*) FROM submissions s WHERE s.contest_id = c.id) AS submission_count
           FROM contests c
          WHERE c.is_visible = 1
-         ORDER BY c.start_at DESC, c.id DESC
         """
     ).fetchall()
     contests = []
@@ -224,7 +228,21 @@ def contest_list():
         item["status"] = contest_status(item)
         item["status_label"] = contest_status_label(item["status"])
         item["format_name"] = format_name(item["format"])
+        item["is_tbd"] = 1 if item["status"] == "tbd" else 0
         contests.append(item)
+
+    running = [c for c in contests if c["status"] == "running"]
+    upcoming = sorted(
+        [c for c in contests if c["status"] == "upcoming"],
+        key=lambda c: c.get("start_at") or "",
+    )
+    tbd = [c for c in contests if c["status"] == "tbd"]
+    ended = sorted(
+        [c for c in contests if c["status"] == "ended"],
+        key=lambda c: c.get("end_at") or "",
+        reverse=True,
+    )
+    contests = running + upcoming + tbd + ended
     return render_template("contests.html", contests=contests)
 
 
@@ -242,6 +260,10 @@ def contest_detail(contest_id: int):
     contest_data["status"] = status
     contest_data["status_label"] = contest_status_label(status)
     contest_data["format_name"] = format_name(contest_data["format"])
+    contest_data["results_hidden"] = status == "running"
+    contest_data["is_tbd"] = 1 if status == "tbd" else 0
+    # 时间待定时没有开始时间，模板里统一按“可作答/不可作答”判断。
+    contest_data["accessible"] = status in ("running", "ended")
 
     problems = db.execute(
         """
@@ -281,6 +303,10 @@ def contest_standings(contest_id: int):
     contest_data["status"] = status
     contest_data["status_label"] = contest_status_label(status)
     contest_data["format_name"] = format_name(contest_data["format"])
+    contest_data["results_hidden"] = (
+        status == "running" and contest_data["format"] == "LANQIAO" and not is_admin()
+    )
+    contest_data["is_tbd"] = 1 if status == "tbd" else 0
 
     submissions = db.execute(
         """
@@ -293,7 +319,10 @@ def contest_standings(contest_id: int):
     ).fetchall()
 
     standings = []
-    if contest_data["format"] == "ACM":
+    # 时间待定：还没有开始时间，无法计算 ACM 罚时，直接给空榜。
+    if status == "tbd":
+        standings = []
+    elif contest_data["format"] == "ACM":
         users: dict[str, dict] = {}
         for s in submissions:
             user = users.setdefault(
@@ -364,7 +393,8 @@ def contest_problem(contest_id: int, problem_id: int):
         abort(404)
 
     status = contest_status(contest)
-    if status == "upcoming" and not is_admin():
+    # 未开始或时间待定时，普通用户看不到比赛内题目（管理员例外，便于检查）。
+    if status in ("upcoming", "tbd") and not is_admin():
         abort(404)
 
     problem = db.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone()
@@ -399,11 +429,12 @@ def contest_problem(contest_id: int, problem_id: int):
         problem=problem,
         test_count=test_count,
         recent_submissions=recent_submissions,
-        problem_tags=problem_tags,
+        problem_tags=[],
         contest=contest,
         contest_format_name=format_name(contest["format"]),
         contest_status_label=contest_status_label(status),
         contest_can_submit=(status == "running"),
+        contest_hide_recent=(status == "running" and not is_admin()),
     )
 
 
@@ -461,9 +492,13 @@ def submission_list():
     status = (request.args.get("status") or "").strip().upper()
     username = (request.args.get("username") or "").strip()[:64]
 
-    # 普通用户列表只展示可见题目的提交，避免泄露隐藏题目的标题。
-    where = ["p.is_visible = 1"]
-    params: list[object] = []
+    # 普通用户列表只展示可见题目或公开比赛内的提交，避免泄露其他隐藏题目。
+    # 比赛进行中的提交暂不进入公开列表，避免提前看到结果。
+    where = [
+        "(p.is_visible = 1 OR (s.contest_id IS NOT NULL AND c.is_visible = 1))",
+        "(s.contest_id IS NULL OR c.end_at <= ?)",
+    ]
+    params: list[object] = [now_local().isoformat(timespec="seconds")]
     if problem_id:
         where.append("s.problem_id = ?")
         params.append(problem_id)
@@ -481,6 +516,7 @@ def submission_list():
                p.title AS problem_title
           FROM submissions s
           JOIN problems p ON p.id = s.problem_id
+          LEFT JOIN contests c ON c.id = s.contest_id
          WHERE {' AND '.join(where)}
          ORDER BY s.id DESC
          LIMIT 100
@@ -517,17 +553,34 @@ def submission_detail(submission_id: int):
     submission = db.execute(
         """
         SELECT s.*, p.title AS problem_title, p.is_visible AS problem_visible,
-               p.time_limit_ms AS problem_time_limit_ms
+               p.time_limit_ms AS problem_time_limit_ms,
+               c.is_visible AS contest_visible, c.format AS contest_format,
+               c.start_at AS contest_start_at, c.end_at AS contest_end_at
           FROM submissions s
           JOIN problems p ON p.id = s.problem_id
+          LEFT JOIN contests c ON c.id = s.contest_id
          WHERE s.id = ?
         """,
         (submission_id,),
     ).fetchone()
     if submission is None:
         abort(404)
-    if not submission["problem_visible"] and not is_admin():
+    if not submission["problem_visible"] and not submission["contest_visible"] and not is_admin():
         abort(404)
+
+    hide_contest_result = False
+    hide_case_results = False
+    if submission["contest_id"] and not is_admin():
+        contest = {
+            "format": submission["contest_format"],
+            "start_at": submission["contest_start_at"],
+            "end_at": submission["contest_end_at"],
+        }
+        if contest_status(contest) == "running":
+            if submission["contest_format"] == "LANQIAO":
+                hide_contest_result = True
+            elif submission["contest_format"] == "ACM":
+                hide_case_results = True
 
     cases = db.execute(
         """
@@ -544,6 +597,8 @@ def submission_detail(submission_id: int):
         submission=submission,
         cases=cases,
         is_running=submission["status"] in C.RUNNING_STATUSES,
+        hide_contest_result=hide_contest_result,
+        hide_case_results=hide_case_results,
     )
 
 

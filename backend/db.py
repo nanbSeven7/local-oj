@@ -138,16 +138,19 @@ CREATE INDEX IF NOT EXISTS idx_collection_problems_collection
     ON collection_problems(collection_id, position, problem_id);
 
 -- 模拟比赛：支持 ACM 与蓝桥杯两种赛制。
+-- is_tbd = 1 表示“时间待定”：比赛题目已经准备好，但还没有确定什么时候办，
+-- 此时 start_at / end_at 存空字符串，等管理员有空时再排期。
 CREATE TABLE IF NOT EXISTS contests (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     title           TEXT    NOT NULL,
     description     TEXT    NOT NULL DEFAULT '',
-    start_at        TEXT    NOT NULL,
-    end_at          TEXT    NOT NULL,
+    start_at        TEXT    NOT NULL DEFAULT '',
+    end_at          TEXT    NOT NULL DEFAULT '',
     duration_minutes INTEGER NOT NULL DEFAULT 120,
     format          TEXT    NOT NULL DEFAULT 'ACM'
                             CHECK (format IN ('ACM','LANQIAO')),
     is_visible      INTEGER NOT NULL DEFAULT 1,
+    is_tbd          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT    NOT NULL,
     updated_at      TEXT    NOT NULL
 );
@@ -227,6 +230,15 @@ def init_db(db_path: str | Path) -> None:
             "CREATE INDEX IF NOT EXISTS idx_submissions_contest "
             "ON submissions(contest_id, id DESC)"
         )
+        # 旧库升级：比赛支持“时间待定”，需要补 is_tbd 列。
+        contest_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(contests)").fetchall()
+        }
+        if "is_tbd" not in contest_columns:
+            conn.execute(
+                "ALTER TABLE contests ADD COLUMN is_tbd INTEGER NOT NULL DEFAULT 0"
+            )
         conn.commit()
     finally:
         conn.close()

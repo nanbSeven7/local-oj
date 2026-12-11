@@ -21,7 +21,11 @@
         <h2>{{ contest.title }}</h2>
         <p>{{ contest.description or "暂无比赛说明。" }}</p>
         <div class="contest-card-meta">
-          <span>{{ contest.start_at|dt }}</span>
+          {% if contest.status == 'tbd' %}
+            <span>时间待定</span>
+          {% else %}
+            <span>{{ contest.start_at|dt }}</span>
+          {% endif %}
           <span>{{ contest.duration_minutes }} 分钟</span>
           <span>{{ contest.problem_count }} 题</span>
         </div>
